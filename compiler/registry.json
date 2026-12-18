@@ -1,0 +1,685 @@
+{
+  "version": 1,
+  "updated": "2026-12-17",
+  "note": "制度台账：每条制度一个 id。carrier 取值 permission|test|hook|rule|skill|checklist；status 取值 active|challenged|dormant|retired。agents 取值 claude|codex，doctor 按此核对对应 hooks 配置。hook 类必须带 fixtures（至少 1 正例 + 1 反例），否则 doctor 报错。",
+  "institutions": [
+    {
+      "id": "INS-0001",
+      "name": "时效性事实必须实时验证",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0001",
+      "since": "2026-10-25",
+      "trigger": "用户提问或助手回复含版本/价格/UI 路径/现状断言",
+      "action": "提问命中关键词注入查证规则；Stop 时拦截未验证断言",
+      "wire": [
+        {
+          "event": "UserPromptSubmit",
+          "script": "user-prompt-hooks.js",
+          "timeout": 10
+        },
+        {
+          "event": "Stop",
+          "script": "stop-hooks.js",
+          "timeout": 60
+        }
+      ],
+      "exceptions": [
+        "本轮已验证内容",
+        "用户刚提供的信息",
+        "静态知识"
+      ],
+      "fixtures": "fixtures/INS-0001.json",
+      "status": "active",
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0002",
+      "name": "提交门：commit/push 需用户明确授权",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "critical",
+      "source": "../rules/ai-workflow.md#INS-0002",
+      "since": "2026-11-18",
+      "trigger": "Bash/PowerShell 命令命中 git commit 或 git push",
+      "action": "无同 session、10 分钟内授权 token 时 deny",
+      "wire": [
+        {
+          "event": "UserPromptSubmit",
+          "script": "user-prompt-hooks.js",
+          "timeout": 10
+        },
+        {
+          "event": "PreToolUse",
+          "script": "pretool-shell-checks.js",
+          "timeout": 10,
+          "matcher": "Bash|PowerShell"
+        }
+      ],
+      "exceptions": [
+        "用户消息明说提交/commit/push",
+        "用户用 ! 自行执行",
+        "token TTL 10 分钟且绑定 session"
+      ],
+      "fixtures": "fixtures/INS-0002.json",
+      "status": "active",
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0003",
+      "name": "内联 PowerShell 危险写法必须改 .ps1",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0003",
+      "since": "2026-11-21",
+      "trigger": "Bash 命令内联 powershell -Command 且含变量/反引号/嵌套引号/中文无 BOM .ps1",
+      "action": "PreToolUse deny 并给出改造步骤",
+      "wire": [
+        {
+          "event": "PreToolUse",
+          "script": "pretool-shell-checks.js",
+          "timeout": 10,
+          "matcher": "Bash|PowerShell"
+        }
+      ],
+      "exceptions": [
+        "纯字面量内联命令",
+        "bash 单引号包裹的参数内容"
+      ],
+      "fixtures": "fixtures/INS-0003.json",
+      "status": "active",
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0004",
+      "name": "不熟功能先调研再动手",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "hook+skill",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0004",
+      "since": "2026-10-29",
+      "trigger": "用户请求含实现/接入/引入依赖类动词，且不属 bugfix/配置/测试",
+      "action": "注入 research-before-build 提醒；流程细节由同名 skill 承载",
+      "wire": [
+        {
+          "event": "UserPromptSubmit",
+          "script": "user-prompt-hooks.js",
+          "timeout": 10
+        }
+      ],
+      "exceptions": [
+        "bugfix/配置/测试/一次性脚本，一句话说明跳过理由"
+      ],
+      "fixtures": "fixtures/INS-0004.json",
+      "status": "active",
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0005",
+      "name": "通用目录启动时告警记忆分桶",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "low",
+      "source": "../warn-generic-cwd.js",
+      "since": "2026-11",
+      "trigger": "会话 cwd 恰为 C:\\Windows 或 C:\\Windows\\System32",
+      "action": "stderr 告警并以 exit 2 阻断启动",
+      "wire": [
+        {
+          "event": "SessionStart",
+          "script": "warn-generic-cwd.js",
+          "timeout": 5
+        }
+      ],
+      "exceptions": [
+        "仅精确等于通用目录，不做前缀匹配"
+      ],
+      "fixtures": "fixtures/INS-0005.json",
+      "status": "active",
+      "agents": [
+        "claude",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0007",
+      "name": "先 plan 再动手",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0007",
+      "trigger": "复杂任务或多文件改动",
+      "action": "只读调研并汇报方案与风险，确认后再改",
+      "status": "active",
+      "exceptions": [
+        "小改动直接做"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0008",
+      "name": "TDD + 看证据",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0008",
+      "trigger": "修改实现或声明修复完成",
+      "action": "回复含完成类声明但本轮无测试/构建/git 证据且无“未运行”说明时，Stop 拦截",
+      "status": "active",
+      "compile_candidate": false,
+      "exceptions": [
+        "无法运行的场景必须写明未运行及原因"
+      ],
+      "wire": [
+        {
+          "event": "Stop",
+          "script": "stop-hooks.js",
+          "timeout": 60
+        },
+        {
+          "event": "PostToolUse",
+          "script": "posttool-hooks.js",
+          "timeout": 10,
+          "matcher": "*"
+        }
+      ],
+      "fixtures": "fixtures/INS-0008.json",
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0009",
+      "name": "命令分级与业务库只读",
+      "scope": "global",
+      "class": "governance",
+      "carrier": "rule",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0009",
+      "trigger": "执行有副作用/不可逆命令，或对业务库执行 DDL/DML",
+      "action": "先论证目标与回滚；业务库只跑 SELECT 与字典探针，DDL/DML 交用户执行",
+      "status": "active",
+      "exceptions": [
+        "产品界面上的正常配置保存"
+      ],
+      "since": "2026-10-27"
+    },
+    {
+      "id": "INS-0010",
+      "name": "不得擅自启动用户服务",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0010",
+      "trigger": "需要 dev server / 后端进程才能验证",
+      "action": "提示用户启动并等待确认，不自行拉起",
+      "status": "active",
+      "exceptions": [
+        "用户明确要求启动"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0011",
+      "name": "草拟方案不得说成既定",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0011",
+      "trigger": "引用自己起草或被暂缓的方案",
+      "action": "保持草拟/待确认标记；重启需重走确认",
+      "status": "active",
+      "exceptions": [
+        "用户显式确认升格"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0012",
+      "name": "不得编造用户决策",
+      "scope": "global",
+      "class": "governance",
+      "carrier": "rule",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0012",
+      "trigger": "需要判断用户想要/不要/倾向某事，或推荐/筛选类任务未给出目标与约束",
+      "action": "不得替用户断定想要/不要/倾向；推荐/筛选类任务用户未指定目标与约束时，不得自行设定默认筛选或排序目标（如按未经用户确认的标准排序），也不得把历史画像或旧约束当当前约束；先确认目标与约束，或按多目标并列对比并明示假设；不把先验推断当既定结论；引用约束/规则时必须标明来源（用户原话、已沉淀偏好、助手推断），不得把助手推断说成\"按你的规则\"",
+      "status": "active",
+      "exceptions": [],
+      "fixture_exempt": "pure governance rule：不得编造用户决策无固定 hook 载体，正/反例用 jcompile fixtures 回归",
+      "fixtures": "fixtures/INS-0012.json",
+      "since": "2026-11-26"
+    },
+    {
+      "id": "INS-0013",
+      "name": "Web UI 验证纪律",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0013",
+      "trigger": "对 Web 页面做交互、动画、帧级验证",
+      "action": "真实输入通路、标准化视口、确认窗口未遮蔽",
+      "status": "active",
+      "exceptions": [
+        "纯静态截图检查"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0014",
+      "name": "照参考实现必读源码本体",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0014",
+      "trigger": "任务要求照参考实现/对齐参考",
+      "action": "逐行读参考方法本体；产出参数对照表；加效果对拍断言",
+      "status": "active",
+      "exceptions": [
+        "无参考实现，纯自研"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0016",
+      "name": "问题/需求完成后归档",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "skill",
+      "severity": "medium",
+      "source": "../skills/incident-docs/SKILL.md",
+      "trigger": "解决 bug/故障或完成需求",
+      "action": "在 docs/incidents 或 docs/changes 下建独立目录并更新索引",
+      "status": "active",
+      "exceptions": [
+        "纯问答、无产出的讨论"
+      ],
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0018",
+      "name": "敏感材料不提交、禁止 git add .",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0018",
+      "trigger": "暂存或提交文件",
+      "action": "PreToolUse：git add . / -A / --all 直接 deny；git commit 前扫描暂存文件名与 diff，命中敏感材料或密钥格式时 deny",
+      "status": "active",
+      "compile_candidate": false,
+      "exceptions": [
+        "用户明确要求且已脱敏",
+        ".env.example / .env.sample / .env.template",
+        "暂存区为空时不扫描"
+      ],
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ],
+      "wire": [
+        {
+          "event": "PreToolUse",
+          "script": "pretool-shell-checks.js",
+          "timeout": 10,
+          "matcher": "Bash|PowerShell"
+        }
+      ],
+      "fixtures": "fixtures/INS-0018.json",
+      "since": "2026-12-07"
+    },
+    {
+      "id": "INS-0020",
+      "name": "配置修改必须语义化",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0020",
+      "trigger": "修改 settings.json 等 JSON/YAML 配置",
+      "action": "PostToolUse：写入 .json 后立即读回 parse；失败则 block 并把解析错误反馈给模型",
+      "status": "active",
+      "compile_candidate": false,
+      "exceptions": [
+        "tsconfig/jsconfig（允许注释）",
+        "node_modules 与 .git 内文件",
+        "YAML 暂无无依赖解析器，不校验"
+      ],
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ],
+      "wire": [
+        {
+          "event": "PostToolUse",
+          "script": "posttool-hooks.js",
+          "timeout": 10,
+          "matcher": "*"
+        }
+      ],
+      "fixtures": "fixtures/INS-0020.json",
+      "since": "2026-11-21"
+    },
+    {
+      "id": "INS-0022",
+      "name": "AI 犯错后自动提醒入制度",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0022",
+      "since": "2026-12-07",
+      "trigger": "用户说进制度/记一下/记一笔/入制度，或说这个错/又犯/说错了；Stop 时核对本轮是否跑了 jcompile mistake",
+      "action": "UserPromptSubmit 命中注入 jcompile 流程；Stop 无同会话本轮成功执行回执时 block，软触发只落 pending 草稿；系统回显与子 Agent 回传过滤",
+      "wire": [
+        {
+          "event": "UserPromptSubmit",
+          "script": "user-prompt-hooks.js",
+          "timeout": 10
+        },
+        {
+          "event": "Stop",
+          "script": "stop-hooks.js",
+          "timeout": 60
+        },
+        {
+          "event": "PostToolUse",
+          "script": "posttool-hooks.js",
+          "timeout": 10,
+          "matcher": "*"
+        }
+      ],
+      "exceptions": [],
+      "fixtures": "fixtures/INS-0022.json",
+      "status": "active",
+      "compile_candidate": false,
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0023",
+      "name": "会话启动注入关键制度摘要",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0023",
+      "since": "2026-12-07",
+      "trigger": "SessionStart 触发时",
+      "action": "SessionStart 只读 jcompile registry，注入 scope=global/machine 且 active 的 critical/high 制度摘要（critical 优先、最多 16 条、超出显式提示未展示条数）；project 级制度不进全局摘要；当前项目有本地任务索引时追加项目内相对路径指引，不硬编码项目路径",
+      "wire": [
+        {
+          "event": "SessionStart",
+          "script": "inject-ledger.js"
+        }
+      ],
+      "exceptions": [],
+      "fixtures": "fixtures/INS-0023.json",
+      "status": "active",
+      "compile_candidate": false,
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0033",
+      "name": "修改 Office 文件后须另存重开并渲染核验",
+      "scope": "global",
+      "class": "truth",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0033",
+      "since": "2026-12-11",
+      "trigger": "修改 Office 文件（.doc/.docx/.xls/.pptx）后准备声明完成时",
+      "action": "另存新文件、重开确认形状数、导出 PDF/图片并核验图片与分页；未渲染核验不得报完成",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0034",
+      "name": "MCP 工具名从工具清单原样取，不手工拼层级",
+      "scope": "global",
+      "class": "truth",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0034",
+      "since": "2026-12-12",
+      "trigger": "调用 MCP（尤其聚合路由 hub）的工具时",
+      "action": "从工具清单或 find_tools 原样复制全名；子服务标签不等于顶层服务器名",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0035",
+      "name": "误报可标注并统计",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "hook",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0035",
+      "since": "2026-12-14",
+      "trigger": "用户明确说这是误报/误判了/误伤了/这次不算时",
+      "action": "把本会话最近 30 分钟未标注拦截写入 fp-labels.jsonl；模型可用 --suspected-last 把误拦记为疑似误报（待用户确认、不计入误报率）；doctor 只报用户明确标注的误报数及占全部拦截比例（误报率下限，未标注不代表正确拦截；无标注时显示尚无用户误报标注）；目前没有确认正确拦截的反馈入口，不输出已裁定误报率（有标注时注明暂无足够反馈计算已裁定误报率），疑似误报单独统计",
+      "wire": [
+        {
+          "event": "UserPromptSubmit",
+          "script": "user-prompt-hooks.js",
+          "timeout": 10
+        }
+      ],
+      "exceptions": [],
+      "fixtures": "fixtures/INS-0035.json",
+      "status": "active",
+      "compile_candidate": false,
+      "agents": [
+        "claude",
+        "codex",
+        "dsh"
+      ]
+    },
+    {
+      "id": "INS-0037",
+      "name": "采集与文档分离：钩子只写本机状态日志",
+      "scope": "global",
+      "class": "truth",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0037",
+      "since": "2026-12-15",
+      "trigger": "设计或修改会落盘的自动化钩子/后台机制",
+      "action": "只追加本机状态日志（如 compiler/.state/usage.jsonl），不改写仓库文档；文档改动只走用户确认的显式流程",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0038",
+      "name": "文本匹配类钩子必须过滤系统回显与子 Agent 回传",
+      "scope": "global",
+      "class": "truth",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0038",
+      "since": "2026-12-15",
+      "trigger": "编写或修改按用户消息文本匹配的 UserPromptSubmit 钩子",
+      "action": "过滤 Stop 反馈、子 Agent 回传、跨会话消息、技能/摘要注入；fixtures 覆盖这些输入不触发不计数",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0039",
+      "name": "匹配类钩子 fixtures 用真实长句样本",
+      "scope": "global",
+      "class": "truth",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0039",
+      "since": "2026-12-15",
+      "trigger": "编写或调整关键词正则/文本匹配钩子",
+      "action": "fixtures 至少含一条真实长标识符命中用例与超长不命中用例；阈值调整同步补双侧用例",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0040",
+      "name": "全局钩子不得跨项目读取个人知识库索引",
+      "scope": "global",
+      "class": "governance",
+      "carrier": "rule",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0040",
+      "since": "2026-12-16",
+      "trigger": "编写或修改全局钩子/引擎读取项目配置或注入上下文时",
+      "action": "全局引擎只按 cwd 逐级向上找最近的显式治理根（含 contract.yaml 或非 delta 的根 AGENTS.md；子目录 delta AGENTS.md 以「父契约：」开头跳过；仅 .git/CLAUDE.md 不算根），只读该项目根内由根 AGENTS.md/CLAUDE.md 的「任务类型索引：<相对路径>」指针（或固定候选路径）指定的本地索引；无本地索引不注入，绝不回退读其它项目索引；不设 KB_TASK_INDEX 之类跨项目覆盖环境变量；匹配规则与索引表归项目所有；复盘状态（meta/session/pending）与候选台账按项目根隔离，pending 只交付给同项目，usage 时间兜底只看同项目事件，评审输入只取当前项目 transcript/台账；缺失 cwd 不回落进程 cwd，无法判断归属的旧平铺状态不自动读取或交付",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0041",
+      "name": "调研材料须如实标注阅读深度",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0041",
+      "since": "2026-12-16",
+      "trigger": "引用调研材料作为方案或设计依据时",
+      "action": "标注阅读深度（全文/摘要/README）；核心设计依据必须读全文；只读摘要/README 不得写成已核实全文",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0042",
+      "name": "自动化机制默认跨 Agent/工具可移植",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0042",
+      "since": "2026-12-16",
+      "trigger": "设计自动化/体系机制（钩子、脚本、台账）时",
+      "action": "默认跨 Agent/工具可移植，不绑定单一 Agent；哪些端仅注册/文件存在但未实机验证必须明说，不得写成已支持",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0043",
+      "name": "设计稿交付前逐条对照调研结论与已确认原则",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0043",
+      "since": "2026-12-16",
+      "trigger": "交付体系/方案/文档/钩子设计稿前",
+      "action": "逐条对照调研结论与已确认原则并附「原则→设计落点」对照；推导与原则冲突先停下问用户，不得用口号合并不同平面",
+      "wire": [],
+      "exceptions": [],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0044",
+      "name": "常驻/开机自启类交付须提供状态与关闭入口",
+      "scope": "global",
+      "class": "semantic",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0044",
+      "since": "2026-12-16",
+      "trigger": "交付常驻后台/开机自启类机制时",
+      "action": "同轮提供查看状态与关闭/卸载入口；开启自启前先经用户明确同意",
+      "wire": [],
+      "exceptions": [
+        "用户明确同意开启自启"
+      ],
+      "fixtures": null,
+      "status": "active",
+      "compile_candidate": false
+    },
+    {
+      "id": "INS-0047",
+      "name": "制度 agents 登记须与 manifest 实挂点一致",
+      "scope": "global",
+      "class": "mechanical",
+      "carrier": "rule",
+      "severity": "medium",
+      "source": "../rules/ai-workflow.md#INS-0047",
+      "since": "2026-12-17",
+      "trigger": "登记或变更 registry 中某制度的 agents，或新增 Agent 接线端时",
+      "action": "登记 agents 前逐条核对 hooks.manifest.json 中该制度各 hook 的实际挂载端，未挂载的端不得补记；UNSUPPORTED 的端须在 manifest 显式标注；端仅注册未实机验证时明说，不得写成已支持",
+      "wire": [],
+      "exceptions": [
+        "端仅注册未实机验证时须明说，不得写成已支持",
+        "UNSUPPORTED 端须在 manifest unsupported_on_* 显式标注"
+      ],
+      "fixtures": null,
+      "fixture_exempt": "登记一致性由 hooks-doctor 三端对账与 jcompile doctor 机械核验，无独立 hook 触发路径",
+      "status": "active",
+      "compile_candidate": false
+    }
+  ]
+}

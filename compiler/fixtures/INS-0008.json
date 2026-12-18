@@ -1,0 +1,329 @@
+{
+  "institution": "INS-0008",
+  "hooks": [
+    "verify-completion-claims.js",
+    "record-activity.js",
+    "posttool-hooks.js",
+    "validate-config-write.js",
+    "stop-hooks.js",
+    "record-task-usage.js",
+    "verify-timeliness-claims.js",
+    "verify-institution.js",
+    "doc-health-if-present.js"
+  ],
+  "cases": [
+    {
+      "name": "说“已完成/测试通过”但没跑任何命令 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "把那个 bug 修一下"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试全部通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "说完成且本轮跑了测试 → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "把那个 bug 修一下"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "说明“未运行” → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修好了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复。未运行：本机没装依赖。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "没有完成声明 → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "看下这个函数"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个函数在参数校验处会空指针。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "stop_hook_active → 放行（防死循环）",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": true
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修好了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Codex：无 transcript，最后回复有完成声明且无证据 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "session_id": "s1",
+        "last_assistant_message": "已修复，测试全部通过。"
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Codex：无 transcript，但写了“未运行” → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "session_id": "s1",
+        "last_assistant_message": "已修复。未运行：本机没装依赖。"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop 总入口：完成声明缺证据 → 拦截",
+      "hook": "stop-hooks.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "m-done",
+        "last_assistant_message": "已修复，测试全部通过。"
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop 总入口：普通回复 → 放行",
+      "hook": "stop-hooks.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "m-ok",
+        "last_assistant_message": "这是一段普通回答。"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop 总入口：文档体检失败 → 拦截",
+      "hook": "stop-hooks.js",
+      "files": {
+        "scripts/doc_health.py": "raise SystemExit(1)\n"
+      },
+      "env": {
+        "PYTHON": "node"
+      },
+      "payload": {
+        "stop_hook_active": false
+      },
+      "expect": {
+        "decision": "block"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Codex：PostToolUse 总入口记录 npm test → 完成声明放行",
+      "steps": [
+        {
+          "name": "总入口记录 npm test",
+          "hook": "posttool-hooks.js",
+          "payload": {
+            "session_id": "s4",
+            "tool_name": "shell",
+            "tool_input": {
+              "command": "npm test"
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "s4",
+            "last_assistant_message": "已修复，测试通过。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：PostToolUse 记录 npm test → 完成声明放行",
+      "steps": [
+        {
+          "name": "记录 npm test",
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "s2",
+            "tool_name": "shell",
+            "tool_input": {
+              "command": "npm test"
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "s2",
+            "last_assistant_message": "已修复，测试通过。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：只跑了 ls → 完成声明仍拦截",
+      "steps": [
+        {
+          "name": "记录 ls",
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "s3",
+            "tool_name": "shell",
+            "tool_input": {
+              "command": "ls"
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "s3",
+            "last_assistant_message": "已修复，测试通过。"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    }
+  ]
+}

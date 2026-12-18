@@ -1,0 +1,46 @@
+{
+  "institution": "INS-0023",
+  "hooks": [
+    "inject-ledger.js"
+  ],
+  "cases": [
+    {
+      "name": "台账有关键制度 → 注入摘要",
+      "hook": "inject-ledger.js",
+      "payload": {},
+      "env": {
+        "JCOMPILE_REGISTRY": "${TMPDIR}/ledger-sample.json"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "INS-9001"
+      }
+    },
+    {
+      "name": "台账只有低优先级 → 不注入",
+      "hook": "inject-ledger.js",
+      "payload": {},
+      "env": {
+        "JCOMPILE_REGISTRY": "${TMPDIR}/ledger-empty.json"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "台账缺失 → 静默放行",
+      "hook": "inject-ledger.js",
+      "payload": {},
+      "env": {
+        "JCOMPILE_REGISTRY": "${TMPDIR}/does-not-exist.json"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    }
+  ],
+  "files": {
+    "ledger-sample.json": "{\n  \"version\": 1,\n  \"institutions\": [\n    { \"id\": \"INS-9001\", \"name\": \"样例关键制度\", \"severity\": \"critical\", \"status\": \"active\", \"action\": \"样例动作：必须做到\" },\n    { \"id\": \"INS-9002\", \"name\": \"样例高优先级\", \"severity\": \"high\", \"status\": \"active\", \"action\": \"高优先级动作\" },\n    { \"id\": \"INS-9003\", \"name\": \"样例低优先级\", \"severity\": \"low\", \"status\": \"active\", \"action\": \"不应出现在摘要里\" },\n    { \"id\": \"INS-9004\", \"name\": \"非活动制度\", \"severity\": \"critical\", \"status\": \"dormant\", \"action\": \"不应出现在摘要里\" }\n  ]\n}",
+    "ledger-empty.json": "{\n  \"version\": 1,\n  \"institutions\": [\n    { \"id\": \"INS-9101\", \"name\": \"只有低优先级\", \"severity\": \"low\", \"status\": \"active\", \"action\": \"不应注入\" }\n  ]\n}"
+  }
+}

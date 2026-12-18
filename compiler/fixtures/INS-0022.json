@@ -1,0 +1,683 @@
+{
+  "institution": "INS-0022",
+  "hooks": [
+    "prompt-institution.js",
+    "verify-institution.js",
+    "record-activity.js",
+    "user-prompt-hooks.js",
+    "prompt-checks.js",
+    "check-timeliness.js",
+    "check-prior-art.js",
+    "flag-commit-authorization.js",
+    "label-false-positive.js",
+    "inject-task-context.js",
+    "stop-hooks.js",
+    "record-task-usage.js",
+    "verify-timeliness-claims.js",
+    "verify-completion-claims.js",
+    "doc-health-if-present.js"
+  ],
+  "cases": [
+    {
+      "name": "UserPromptSubmit：说「记一下」→ 注入 jcompile 流程",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "记一下，刚才版本号说错了"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "jcompile"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：普通提问 → 不打扰",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "帮我看看这个函数为什么报错"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：会话摘要含「进制度」→ 不当作指令",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "This session is being continued from a previous conversation. 用户要求把错误进制度、记一下。",
+        "session_id": "sum1"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：Stop hook 反馈含「入制度」→ 不当作指令",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "Stop hook feedback:\n📌 这次错误还没有入制度（已写入 compiler/pending-mistakes.jsonl）。",
+        "session_id": "sum2"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "Stop：说「进制度」但没跑 jcompile → 拦截",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "好的，我记住了。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：已跑 jcompile mistake → 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "ok-sess"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Bash",
+                "input": {
+                  "command": "node compiler/jcompile.js mistake --text x"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：命令文本出现但执行失败（无回执）→ 拦截",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "no-receipt"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Bash",
+                "input": {
+                  "command": "node compiler/jcompile.js mistake --text x"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：只有 dry-run 回执 → 仍拦截",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "s-dry"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已 dry-run。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：回执指向已退役制度 → 仍拦截",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "ret-sess"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已处理。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：回执指向其他项目的 project 级制度 → 仍拦截",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "other-proj-sess"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已处理。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：session_id 含特殊字符时与注入时同样清洗 → 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "norm/1"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已处理。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：注入示例带清洗后的 session 与 cwd",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "记一下，刚才版本号说错了",
+        "session_id": "s/9"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "--session \"s9\" --cwd \""
+      }
+    },
+    {
+      "name": "Stop：软触发（说错了）不阻塞",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "你说错了，这里是 2 不是 3"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已更正。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：stop_hook_active → 放行（防死循环）",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": true
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "好的。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：「登记一下」含「记一下」→ 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "fp1",
+        "prompt": "麻烦老师发个截图然后发一下您在去探索登记时用的称呼，手机号或者邮箱，我来登记一下 , 去探索活动领取token"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：「标记一下」→ 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "fp2",
+        "prompt": "帮我把这个文件标记一下，回头再处理"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "Stop：「登记一下」不是入制度指令 → 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "我来登记一下，去探索活动领取token"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "好的。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：「进入制度」不是入制度指令 → 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "fp3",
+        "prompt": "你这个为什么会进入制度那，我是让你帮我查找之前的去探索活动"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：「推进制度建设」→ 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "fp4",
+        "prompt": "我们下周要推进制度建设，先讨论一下"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：「纳入制度」仍是有效指令 → 注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "fp5",
+        "prompt": "把这条纳入制度"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "jcompile"
+      }
+    },
+    {
+      "name": "Stop：「进入制度」不是入制度指令 → 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "你这个为什么会进入制度那"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "因为 hook 误匹配。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：子 Agent 回传含「踩坑/可进制度」→ 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "echo1",
+        "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back]\n### 1. [踩坑/可进制度] 记忆来源须核实"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "UserPromptSubmit：纯文本「踩坑/可进制度」分类标签 → 不注入",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "session_id": "label1",
+        "prompt": "这批候选的分类是踩坑/可进制度"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "Stop：最后一条是子 Agent 回传且含「可进制度」→ 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "echo-stop"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back]\n### 1. [踩坑/可进制度] 记忆来源须核实\n以上均为候选。"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "候选已记录。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "合并入口 user-prompt-hooks 命中「进制度」→ 注入 jcompile 流程",
+      "hook": "user-prompt-hooks.js",
+      "payload": {
+        "prompt": "把这条进制度"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "jcompile"
+      }
+    },
+    {
+      "name": "Stop 总入口：硬触发无回执 → 拦截",
+      "hook": "stop-hooks.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "进制度：刚才把 2024 年说成了 2023"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "好的，我记住了。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "摘要含触发词 → Stop 不拦截",
+      "steps": [
+        {
+          "name": "UserPromptSubmit（摘要）",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "This session is being continued from a previous conversation. 进制度 记一下",
+            "session_id": "sum3"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "session_id": "sum3",
+            "last_assistant_message": "继续干活。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：提问落盘后 Stop 能识别硬触发",
+      "steps": [
+        {
+          "name": "UserPromptSubmit",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "进制度：刚才把 2024 年说成了 2023",
+            "session_id": "c1"
+          },
+          "expect": {
+            "context": "present"
+          }
+        },
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "session_id": "c1",
+            "last_assistant_message": "好的，我记住了。"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：有执行回执 → 放行",
+      "steps": [
+        {
+          "name": "UserPromptSubmit",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "进制度：刚才把 2024 年说成了 2023",
+            "session_id": "c2"
+          },
+          "expect": {
+            "context": "present"
+          }
+        },
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "session_id": "c2",
+            "last_assistant_message": "已入制度。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "DSH：同一轮硬触发只拦截第一次 Stop",
+      "steps": [
+        {
+          "name": "UserPromptSubmit",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "进制度：刚才把 2024 年说成了 2023",
+            "session_id": "dsh-ins-0022-repeat"
+          },
+          "expect": {
+            "context": "present"
+          }
+        },
+        {
+          "name": "首次 Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "session_id": "dsh-ins-0022-repeat"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        },
+        {
+          "name": "重复 Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "session_id": "dsh-ins-0022-repeat"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    }
+  ],
+  "env": {
+    "JCOMPILE_REGISTRY": "${TMPDIR}/registry.json",
+    "JCOMPILE_PENDING": "${TMPDIR}/pending.jsonl"
+  },
+  "files": {
+    "registry.json": "{\"version\": 1, \"institutions\": [{\"id\": \"INS-0001\", \"status\": \"active\", \"scope\": \"global\"}, {\"id\": \"INS-0002\", \"status\": \"retired\", \"scope\": \"global\"}, {\"id\": \"INS-0003\", \"status\": \"active\", \"scope\": \"project\", \"project_root\": \"C:/other-project\", \"project_key\": \"other-project-deadbeef\"}]}",
+    "compiler/.state/mistake-receipts.jsonl": "{\"ts\": 9999999999999, \"session\": \"ok-sess\", \"id\": \"INS-0001\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": false}\n{\"ts\": 9999999999999, \"session\": \"c2\", \"id\": \"INS-0001\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": false}\n{\"ts\": 9999999999999, \"session\": \"s-dry\", \"id\": \"INS-0001\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": true}\n{\"ts\": 9999999999999, \"session\": \"ret-sess\", \"id\": \"INS-0002\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": false}\n{\"ts\": 9999999999999, \"session\": \"other-proj-sess\", \"id\": \"INS-0003\", \"scope\": \"project\", \"project_root\": \"C:/other-project\", \"project_key\": \"other-project-deadbeef\", \"change\": \"new\", \"dry_run\": false}\n{\"ts\": 9999999999999, \"session\": \"norm1\", \"id\": \"INS-0001\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": false}\n"
+  }
+}

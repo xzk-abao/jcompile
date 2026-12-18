@@ -1,0 +1,257 @@
+{
+  "institution": "INS-0018",
+  "hooks": [
+    "check-staged-secrets.js",
+    "pretool-shell-checks.js",
+    "check-commit-gate.js",
+    "check-powershell-inline.js"
+  ],
+  "cases": [
+    {
+      "name": "git add . → 拦截",
+      "hook": "check-staged-secrets.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git add ."
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "git add -A → 拦截",
+      "hook": "check-staged-secrets.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git add -A"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "git status → 放行",
+      "hook": "check-staged-secrets.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git status"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "commit 暂存 .env → 拦截",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        ".env": "API_KEY=placeholder\n"
+      },
+      "git": {
+        "add": [
+          ".env"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "commit 暂存普通文件 → 放行",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "notes.md": "# ok\n"
+      },
+      "git": {
+        "add": [
+          "notes.md"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "commit 暂存 .env.example → 放行",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        ".env.example": "API_KEY=\n"
+      },
+      "git": {
+        "add": [
+          ".env.example"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "commit 暂存私钥文件 → 拦截",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "key.md": "-----BEGIN RSA PRIVATE KEY-----\nabc\n"
+      },
+      "git": {
+        "add": [
+          "key.md"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "commit 暂存 fixtures 内的密钥样例 → 放行",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "fixtures/sample.json": "{\"k\":\"-----BEGIN RSA PRIVATE KEY-----\"}"
+      },
+      "git": {
+        "add": [
+          "fixtures/sample.json"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "commit 暂存含敏感占位符的工作项导出 → 拦截",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "item-export.md": "未读取或记录密码{{SECRETVALUE_ab12cd34}}。\n"
+      },
+      "git": {
+        "add": [
+          "item-export.md"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "正例：普通 inert 占位符 → 拦截",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "item-export.md": "未读取或记录密码{{SECRETVALUE_ab12cd34}}。\n"
+      },
+      "git": {
+        "add": [
+          "item-export.md"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "反例：真实值已在 hook 前替换 → 不能保证拦截，放行",
+      "hook": "check-staged-secrets.js",
+      "files": {
+        "item-export.md": "未读取或记录密码真实密码值123456。\n"
+      },
+      "git": {
+        "add": [
+          "item-export.md"
+        ]
+      },
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git commit -m x"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "合并入口 pretool-shell-checks：暂存通配 → 拦截",
+      "hook": "pretool-shell-checks.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git add ."
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "合并入口 pretool-shell-checks：普通查询 → 放行",
+      "hook": "pretool-shell-checks.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git status"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "pwsh 工具名暂存通配符 → 拦截",
+      "hook": "check-staged-secrets.js",
+      "payload": {
+        "tool_name": "pwsh",
+        "tool_input": {
+          "command": "git add ."
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    }
+  ]
+}

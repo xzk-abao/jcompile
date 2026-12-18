@@ -1,0 +1,122 @@
+{
+  "institution": "INS-0020",
+  "hooks": [
+    "validate-config-write.js",
+    "posttool-hooks.js",
+    "record-activity.js"
+  ],
+  "cases": [
+    {
+      "name": "写入坏 JSON → 反馈错误",
+      "hook": "validate-config-write.js",
+      "files": {
+        "bad.json": "{\"a\": 1,}"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/bad.json"
+        }
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "写入合法 JSON → 放行",
+      "hook": "validate-config-write.js",
+      "files": {
+        "good.json": "{\"a\": 1}"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/good.json"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "非 JSON 文件 → 不校验",
+      "hook": "validate-config-write.js",
+      "files": {
+        "a.md": "not json"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/a.md"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tsconfig 允许注释 → 不校验",
+      "hook": "validate-config-write.js",
+      "files": {
+        "tsconfig.json": "{\n  // comment\n  \"a\": 1\n}"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/tsconfig.json"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "apply_patch 写入坏 JSON → 反馈错误",
+      "hook": "validate-config-write.js",
+      "files": {
+        "bad.json": "{\"a\": 1,}"
+      },
+      "payload": {
+        "tool_name": "apply_patch",
+        "tool_input": {
+          "command": "*** Begin Patch\n*** Update File: ${TMPDIR}/bad.json\n@@\n-{}\n+{\"a\": 1,}\n*** End Patch"
+        }
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "PostToolUse 总入口写坏 JSON → 拦截",
+      "hook": "posttool-hooks.js",
+      "files": {
+        "bad.json": "{\"a\": 1,}"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/bad.json"
+        }
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "PostToolUse 总入口写合法 JSON → 放行",
+      "hook": "posttool-hooks.js",
+      "files": {
+        "good.json": "{\"a\": 1}"
+      },
+      "payload": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "${TMPDIR}/good.json"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    }
+  ]
+}

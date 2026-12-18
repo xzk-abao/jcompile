@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "institutions": [
+    { "id": "INS-9101", "name": "只有低优先级", "severity": "low", "status": "active", "action": "不应注入" }
+  ]
+}

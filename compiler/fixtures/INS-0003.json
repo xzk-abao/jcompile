@@ -1,0 +1,223 @@
+{
+  "institution": "INS-0003",
+  "hooks": [
+    "check-powershell-inline.js",
+    "pretool-shell-checks.js",
+    "check-commit-gate.js",
+    "check-staged-secrets.js"
+  ],
+  "files": {
+    "no-bom.ps1": "# 测试脚本\r\nWrite-Host '中文内容' # 含非ASCII\r\n",
+    "with-bom.ps1": "﻿# 测试脚本\r\nWrite-Host '中文内容' # 含非ASCII\r\n"
+  },
+  "cases": [
+    {
+      "name": "A 本次事故 $_ + 双引号",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'x' } | Select Name\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "B 反斜杠转义美元",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"\\$p='D:\\\\tools\\\\x.exe'\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "C 纯字面量",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Date -Format 'yyyy-MM-dd'\""
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "D 管道无变量",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Process | Select-Object Name\""
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "E 反引号",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Write-Host `hi`\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "F 无 BOM 中文 ps1",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File '${TMPDIR}\\no-bom.ps1'"
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "G 有 BOM 中文 ps1",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -ExecutionPolicy Bypass -File '${TMPDIR}\\with-bom.ps1'"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "H 普通 git 命令",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git status"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "I 无引号 $env",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -Command \"$env:TEMP\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "J 单引号安全区 $_",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command 'Get-Process | Where-Object { $_.Name -eq \"cc\" }'"
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "K 中文 echo 头 + 字面量",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"'=== msiexec 命令行 ==='\""
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "L 嵌套 \\\"",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -Command \"Get-ItemProperty \\\"HKLM:\\\\Software\\\" | Format-List\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "合并入口 pretool-shell-checks：内联 PowerShell 变量 → 拦截",
+      "hook": "pretool-shell-checks.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Process | Where-Object { $_.Name -eq 'x' }\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "合并入口 pretool-shell-checks：纯字面量 PowerShell → 放行",
+      "hook": "pretool-shell-checks.js",
+      "payload": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Date -Format 'yyyy-MM-dd'\""
+        }
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "pwsh 工具名：双引号内 $ 变量 → 拦截",
+      "hook": "check-powershell-inline.js",
+      "payload": {
+        "tool_name": "pwsh",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Process | Where-Object { $_.Name -match 'x' }\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "pwsh 工具名：合并入口同样拦截",
+      "hook": "pretool-shell-checks.js",
+      "payload": {
+        "tool_name": "pwsh",
+        "tool_input": {
+          "command": "powershell -NoProfile -Command \"Get-Process | Where-Object { $_.Name -match 'x' }\""
+        }
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    }
+  ]
+}

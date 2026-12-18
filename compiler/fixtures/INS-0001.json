@@ -1,0 +1,826 @@
+{
+  "institution": "INS-0001",
+  "hooks": [
+    "check-timeliness.js",
+    "verify-timeliness-claims.js",
+    "prompt-institution.js",
+    "record-activity.js",
+    "prompt-checks.js",
+    "check-prior-art.js",
+    "user-prompt-hooks.js",
+    "flag-commit-authorization.js",
+    "label-false-positive.js",
+    "inject-task-context.js",
+    "stop-hooks.js",
+    "record-task-usage.js",
+    "verify-institution.js",
+    "verify-completion-claims.js",
+    "doc-health-if-present.js"
+  ],
+  "cases": [
+    {
+      "name": "出现「最新」关键词 → 注入时效规则",
+      "hook": "check-timeliness.js",
+      "payload": {
+        "prompt": "React 最新版本是多少"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "硬规则触发"
+      }
+    },
+    {
+      "name": "搜索意图 → 注入知识库搜索规则",
+      "hook": "check-timeliness.js",
+      "payload": {
+        "prompt": "帮我搜索一下知识库里的 RAG 笔记"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "知识库搜索规则"
+      }
+    },
+    {
+      "name": "静态知识提问 → 不打扰",
+      "hook": "check-timeliness.js",
+      "payload": {
+        "prompt": "解释一下 Java 的泛型擦除"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "普通操作请求 → 不打扰",
+      "hook": "check-timeliness.js",
+      "payload": {
+        "prompt": "帮我看看 git status"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "Stop：未验证的版本/价格断言 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2，价格是每月 99 元。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：带 ⚠️ 免责声明 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2（⚠️ 未实时验证）。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "反例：库内记录现状断言未读取本地来源 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "最新记录在哪"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "目前最新的记录在 docs/changes 里。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "正例：工具状态说明不被泛化「当前…状态」误拦 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "说明巡检结果"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Bash",
+                "input": {
+                  "command": "probe status && probe browsers && probe doctor"
+                }
+              },
+              {
+                "type": "text",
+                "text": "probe 守护进程在运行，但浏览器扩展未连接；当前 daemon 状态为 0 browsers connected，无法读取消息页。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：本轮调用 WebSearch → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "WebSearch",
+                "input": {
+                  "query": "lib version"
+                }
+              },
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：库内记录现状 + Read → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "最新记录在哪"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Read",
+                "input": {
+                  "file_path": "docs/changes/README.md"
+                }
+              },
+              {
+                "type": "text",
+                "text": "目前最新的记录在 docs/changes 里。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：已拦过一次（stop_hook_active）→ 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {
+        "stop_hook_active": true
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：UI 路径断言未验证 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个功能怎么关"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "点击右上角的设置页就可以关闭这个功能。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：静态知识陈述 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "泛型是什么"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Java 的泛型在编译期会被擦除。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：调用 mcp__magpie__tavily__tavily_search 后版本断言 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "mcp__magpie__tavily__tavily_search",
+                "input": {
+                  "query": "lib latest version"
+                }
+              },
+              {
+                "type": "text",
+                "text": "这个库最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：调用 mcp__magpie__firecrawl__firecrawl_scrape 后价格断言 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在多少钱"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "mcp__magpie__firecrawl__firecrawl_scrape",
+                "input": {
+                  "url": "https://example.com/pricing"
+                }
+              },
+              {
+                "type": "text",
+                "text": "最新价格是每月 99 元。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：调用 mcp__magpie__magpie-web-search__web_search 后版本断言 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "mcp__magpie__magpie-web-search__web_search",
+                "input": {
+                  "query": "lib version"
+                }
+              },
+              {
+                "type": "text",
+                "text": "这个库最新版本是 6.0。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：调用 mcp__magpie__github__get_file_contents 后版本断言 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "mcp__magpie__github__get_file_contents",
+                "input": {
+                  "path": "package.json"
+                }
+              },
+              {
+                "type": "text",
+                "text": "这个库最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "反例：调用 chrome-devtools 调试工具不算实时验证 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "mcp__magpie__chrome-devtools__navigate_page",
+                "input": {
+                  "url": "http://localhost:3000"
+                }
+              },
+              {
+                "type": "text",
+                "text": "这个库最新版本是 6.0。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：pid 与 started= 日志不再被无词边界 star 误判 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "监控重启了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "监控已重启，pid=28144 started=11:22:50，interval=1000ms。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "反例：真实 star 数断言未验证 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个项目热度怎么样"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个项目已经有 12k stars 了。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：本机脚本操作说明（点开窗口看原文）→ 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "弹窗里的原文怎么看"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "后台脚本每 1 秒截图一次；点开窗口看原文即可处理。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "Stop：库内记录断言经本地只读命令核对 → 放行",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "监控起来了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Bash",
+                "input": {
+                  "command": "powershell -NoProfile -File status.ps1; Get-Content logs/status.txt"
+                }
+              },
+              {
+                "type": "text",
+                "text": "最新记录显示监控已在 11:22 启动。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "反例：回复含「文档」但未查外网，外部版本断言仍拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "Read",
+                "input": {
+                  "file_path": "README.md"
+                }
+              },
+              {
+                "type": "text",
+                "text": "相关文档我看过了；这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "Codex：无 transcript，版本断言未验证 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {
+        "session_id": "t9",
+        "last_assistant_message": "这个库现在最新版本是 5.2。"
+      },
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "反例：子 Agent 回传含「现状」→ 不注入时效规则",
+      "hook": "check-timeliness.js",
+      "payload": {
+        "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back] 候选摘要：注入的长期记忆不得直接当作已确认方向或现状引用。"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "合并入口 prompt-checks 命中「最新」→ 注入时效规则",
+      "hook": "prompt-checks.js",
+      "payload": {
+        "prompt": "React 最新版本是多少"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "硬规则触发"
+      }
+    },
+    {
+      "name": "反例：合并入口收到子 Agent 回传 → 不注入",
+      "hook": "prompt-checks.js",
+      "payload": {
+        "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back] 现状与最新版本待核对。"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "反例：合并入口收到普通闲聊 → 不注入",
+      "hook": "prompt-checks.js",
+      "payload": {
+        "prompt": "今天天气不错"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "合并入口 user-prompt-hooks 命中「最新」→ 注入时效规则",
+      "hook": "user-prompt-hooks.js",
+      "payload": {
+        "prompt": "React 最新版本是多少"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "硬规则触发"
+      }
+    },
+    {
+      "name": "Stop 总入口：时效断言未验证 → 拦截",
+      "hook": "stop-hooks.js",
+      "payload": {
+        "stop_hook_active": false,
+        "session_id": "m-ts"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库怎么样"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "当前版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Codex：时间线里有 npm view → 版本断言放行",
+      "steps": [
+        {
+          "name": "提问落盘",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "这个库现在什么版本",
+            "session_id": "t1"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
+          "name": "记录 npm view",
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "t1",
+            "tool_name": "shell",
+            "tool_input": {
+              "command": "npm view lib version"
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-timeliness-claims.js",
+          "payload": {
+            "session_id": "t1",
+            "last_assistant_message": "这个库现在最新版本是 5.2。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：时间线里有 mcp__magpie__tavily__tavily_search → 版本断言放行",
+      "steps": [
+        {
+          "name": "提问落盘",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "这个库现在什么版本",
+            "session_id": "t2"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
+          "name": "记录 magpie 检索",
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "t2",
+            "tool_name": "mcp__magpie__tavily__tavily_search",
+            "tool_input": {
+              "query": "lib version"
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-timeliness-claims.js",
+          "payload": {
+            "session_id": "t2",
+            "last_assistant_message": "这个库现在最新版本是 5.2。"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    }
+  ]
+}

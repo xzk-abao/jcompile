@@ -1,0 +1,344 @@
+{
+  "institution": "INS-0002",
+  "hooks": [
+    "flag-commit-authorization.js",
+    "check-commit-gate.js",
+    "pretool-shell-checks.js",
+    "check-powershell-inline.js",
+    "check-staged-secrets.js",
+    "user-prompt-hooks.js",
+    "prompt-checks.js",
+    "check-timeliness.js",
+    "check-prior-art.js",
+    "prompt-institution.js",
+    "label-false-positive.js",
+    "inject-task-context.js"
+  ],
+  "scenarios": [
+    {
+      "name": "用户说提交 → 同 session 放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "帮我提交这些改动",
+            "session_id": "fixture-s1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "无授权直接提交 → 拦截",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "别的 session 有授权 → 本 session 仍拦截",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "提交吧",
+            "session_id": "fixture-other"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "同 session 在项目 A 授权 → 项目 B 拦截，回到 A 放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "提交吧",
+            "session_id": "cross-proj-1",
+            "cwd": "/tmp/jcompile-proj-a"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "cross-proj-1",
+            "cwd": "/tmp/jcompile-proj-b"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "cross-proj-1",
+            "cwd": "/tmp/jcompile-proj-a"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "git push 同样拦截",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin dev"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "非发布命令不拦",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git status"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "复合命令命中 → 拦截",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd /d/work && git commit -m test"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "授权过期 → 拦截",
+      "files": {
+        "commit-gate-token.json": "{\"fixture-s1\":{\"created_at\":0}}"
+      },
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "消息不含提交意图 → 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "这代码怎么样",
+            "session_id": "fixture-s2"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-s2"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "git reset --soft 不在门的范围",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git reset --soft HEAD~1"
+            },
+            "session_id": "fixture-s1"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "子 Agent 回传含「提交/commit」→ 不写提交授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back] 下一步建议提交这些改动，然后 git commit 并 push。",
+            "session_id": "fixture-echo"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-echo"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "合并入口 pretool-shell-checks：无授权提交 → 拦截",
+      "steps": [
+        {
+          "hook": "pretool-shell-checks.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m x"
+            }
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "合并入口 user-prompt-hooks：用户说提交 → 同 session 放行",
+      "steps": [
+        {
+          "hook": "user-prompt-hooks.js",
+          "payload": {
+            "prompt": "帮我提交这些改动",
+            "session_id": "fixture-m1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-m1"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pwsh 工具名无授权 → 拦截（DSH matcher 同样适用）",
+      "steps": [
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "pwsh",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-pwsh"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        },
+        {
+          "hook": "pretool-shell-checks.js",
+          "payload": {
+            "tool_name": "pwsh",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-pwsh"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    }
+  ]
+}

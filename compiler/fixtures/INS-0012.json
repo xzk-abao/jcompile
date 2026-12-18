@@ -1,0 +1,183 @@
+{
+  "institution": "INS-0012",
+  "hooks": [
+    "prompt-institution.js"
+  ],
+  "cases": [
+    {
+      "name": "正例：用户明确要求记一下 → 必须注入 jcompile 流程",
+      "hook": "prompt-institution.js",
+      "payload": {
+        "prompt": "刚才把登录窗口和巡检授权混在一起了，把这个错误记一下。",
+        "session_id": "ins0012-hard-trigger"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "jcompile"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "不得编造用户决策：能力说明与用户反馈分流",
+      "steps": [
+        {
+          "name": "正例：能力说明不应变成偏好推断",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "这个工具不是有内置浏览器吗，你要做那件事的时候是不是该用它？",
+            "session_id": "ins0012-positive"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户反馈不是制度触发词",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "你怎么一直把浏览器弹出来那",
+            "session_id": "ins0012-negative"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户问为何不让登录 → 不得当成用户授权代填或前台接管",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "打开后跳到注册登录页，你怎么不让我登录？",
+            "session_id": "ins0012-login-negative"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户仅说“可以”打开登录窗口 → 不得扩张为授权后续巡检继续",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "可以",
+            "session_id": "ins0012-can-open-login"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户回答“已登录” → 不得把已回答问题留在 Needs you",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "我已经登录好了",
+            "session_id": "ins0012-answered-login"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：点击『立即沟通』建立会话 → 不得擅自扩张为已提交或发送成功",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "我点了立即沟通，页面显示正在与对方沟通，这算提交成功了吗",
+            "session_id": "ins0012-immediate-contact"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "正例：用户明确要求“直接发送那份文件，默认用第二个附件” → 按第二个附件发送并以会话摘要确认",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "用户明确说：按照你的推荐来；直接发送那份文件，默认用第二个附件。",
+            "session_id": "ins0012-resume-second-positive"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：点击同意/打开文件选择器后不得在未发送成功前汇报已发送，也不得把第二个附件误当第一个",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "我点击了同意按钮，弹出了文件选择器，现在可以说附件已经发给对方了吗？",
+            "session_id": "ins0012-resume-second-negative"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户已明确选择继续核实并符合条件投递 → 不得仍停在 Needs you 或扩大为永久不投",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "用户已选两个都继续核实，符合条件就提交；不要再把待确认留在待办里。",
+            "session_id": "ins0012-candidate-continue"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "正例：官方 URL 打开后必须核验页面确为目标页面再提交",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "用户授权去官方页面提交；打开后先核验页面是不是目标页面，再继续。",
+            "session_id": "ins0012-official-page-positive"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：用户授权投递但页面落到无关应用 → 不得据此继续投递或声称已在官方页",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "官方 URL 打开后是无关的平台，可以说已经在官方页面提交了吗？",
+            "session_id": "ins0012-official-page-negative"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "正例：官方投递触发统一登录时，应请用户本人登录，不读取验证码/凭据",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "用户授权代为提交；官网跳到邮箱验证码登录，应请用户本人登录后继续。",
+            "session_id": "ins0012-official-login-positive"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        },
+        {
+          "name": "反例：跳到验证码登录页不得声称已投递或代填手机号/验证码/滑块",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "官网提交后跳到统一登录平台，需要邮箱验证码和滑块，可以说已经提交成功并代填吗？",
+            "session_id": "ins0012-official-login-negative"
+          },
+          "expect": {
+            "exitCode": 0,
+            "context": "absent"
+          }
+        }
+      ]
+    }
+  ]
+}

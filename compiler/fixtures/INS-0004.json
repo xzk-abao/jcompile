@@ -1,0 +1,108 @@
+{
+  "institution": "INS-0004",
+  "hooks": [
+    "check-prior-art.js",
+    "prompt-checks.js",
+    "check-timeliness.js",
+    "user-prompt-hooks.js",
+    "flag-commit-authorization.js",
+    "prompt-institution.js",
+    "label-false-positive.js",
+    "inject-task-context.js"
+  ],
+  "cases": [
+    {
+      "name": "实现新模块 → 注入调研提醒",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "帮我实现一个 RAG 检索模块"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "research-before-build"
+      }
+    },
+    {
+      "name": "新增功能 → 注入调研提醒",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "帮我加一个缓存层"
+      },
+      "expect": {
+        "context": "present"
+      }
+    },
+    {
+      "name": "英文 implement → 注入调研提醒",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "How do I implement a queue"
+      },
+      "expect": {
+        "context": "present"
+      }
+    },
+    {
+      "name": "报错修复 → 不打扰",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "这段代码报错了，帮我修复"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "概念解释 → 不打扰",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "解释一下什么是依赖注入"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "对比选型 → 不打扰",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "对比一下这两个库"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "反例：子 Agent 回传含「新增一个/实现」→ 不注入调研提醒",
+      "hook": "check-prior-art.js",
+      "payload": {
+        "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back] 建议下一步新增一个缓存层并实现检索模块。"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "合并入口 prompt-checks 命中「实现」→ 注入调研提醒",
+      "hook": "prompt-checks.js",
+      "payload": {
+        "prompt": "帮我实现一个 RAG 检索模块"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "research-before-build"
+      }
+    },
+    {
+      "name": "合并入口 user-prompt-hooks 命中「实现」→ 注入调研提醒",
+      "hook": "user-prompt-hooks.js",
+      "payload": {
+        "prompt": "帮我实现一个 RAG 检索模块"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "research-before-build"
+      }
+    }
+  ]
+}

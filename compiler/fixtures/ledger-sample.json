@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "institutions": [
+    { "id": "INS-9001", "name": "样例关键制度", "severity": "critical", "status": "active", "action": "样例动作：必须做到" },
+    { "id": "INS-9002", "name": "样例高优先级", "severity": "high", "status": "active", "action": "高优先级动作" },
+    { "id": "INS-9003", "name": "样例低优先级", "severity": "low", "status": "active", "action": "不应出现在摘要里" },
+    { "id": "INS-9004", "name": "非活动制度", "severity": "critical", "status": "dormant", "action": "不应出现在摘要里" }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "hooks": [
+    {
+      "id": "warn-generic-cwd",
+      "event": "SessionStart",
+      "script": "warn-generic-cwd.js",
+      "timeout": 5,
+      "targets": {
+        "claude": {
+          "matcher": null
+        },
+        "dsh": {
+          "matcher": null
+        }
+      }
+    },
+    {
+      "id": "inject-ledger",
+      "event": "SessionStart",
+      "script": "inject-ledger.js",
+      "timeout": 5,
+      "targets": {
+        "claude": {
+          "matcher": null
+        },
+        "codex": {
+          "matcher": null,
+          "timeout": 10
+        },
+        "dsh": {
+          "matcher": null
+        }
+      }
+    },
+    {
+      "id": "user-prompt",
+      "event": "UserPromptSubmit",
+      "script": "user-prompt-hooks.js",
+      "timeout": 10,
+      "targets": {
+        "claude": {
+          "matcher": null
+        },
+        "codex": {
+          "matcher": null
+        },
+        "dsh": {
+          "matcher": null
+        }
+      }
+    },
+    {
+      "id": "pretool-shell",
+      "event": "PreToolUse",
+      "script": "pretool-shell-checks.js",
+      "timeout": 10,
+      "targets": {
+        "claude": {
+          "matcher": "Bash|PowerShell"
+        },
+        "codex": {
+          "matcher": null
+        },
+        "dsh": {
+          "matcher": "bash|pwsh"
+        }
+      }
+    },
+    {
+      "id": "posttool",
+      "event": "PostToolUse",
+      "script": "posttool-hooks.js",
+      "timeout": 10,
+      "targets": {
+        "claude": {
+          "matcher": "*"
+        },
+        "codex": {
+          "matcher": "*"
+        },
+        "dsh": {
+          "matcher": "*"
+        }
+      }
+    },
+    {
+      "id": "docgov-on-edit",
+      "event": "PostToolUse",
+      "script": "docgov-on-edit.js",
+      "timeout": 30,
+      "targets": {
+        "claude": {
+          "matcher": "Write|Edit|MultiEdit|NotebookEdit|apply_patch"
+        },
+        "codex": {
+          "matcher": null
+        },
+        "dsh": {
+          "matcher": "write|edit|apply_patch"
+        }
+      }
+    },
+    {
+      "id": "stop",
+      "event": "Stop",
+      "script": "stop-hooks.js",
+      "timeout": 60,
+      "targets": {
+        "claude": {
+          "matcher": null
+        },
+        "codex": {
+          "matcher": null
+        },
+        "dsh": {
+          "matcher": null,
+          "env_prefix": "JCOMPILE_HOST=dsh "
+        }
+      }
+    },
+    {
+      "id": "retro-session-end",
+      "event": "SessionEnd",
+      "script": "retro-session-end.js",
+      "timeout": 5,
+      "targets": {
+        "claude": {
+          "matcher": null
+        }
+      }
+    }
+  ],
+  "unsupported_on_dsh": []
+}

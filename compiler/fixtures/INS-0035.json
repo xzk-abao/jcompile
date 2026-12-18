@@ -1,0 +1,125 @@
+{
+  "institution": "INS-0035",
+  "hooks": [
+    "label-false-positive.js",
+    "user-prompt-hooks.js",
+    "prompt-checks.js",
+    "check-timeliness.js",
+    "check-prior-art.js",
+    "flag-commit-authorization.js",
+    "prompt-institution.js",
+    "inject-task-context.js"
+  ],
+  "cases": [
+    {
+      "name": "明确说误报 → 标注本会话最近一次拦截",
+      "hook": "label-false-positive.js",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-1\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0001\",\"hook\":\"verify-timeliness-claims.js\",\"event\":\"Stop\",\"session\":\"s1\"}\n"
+      },
+      "payload": {
+        "session_id": "s1",
+        "prompt": "这是误报，刚才那条不该拦"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "已记录误报"
+      }
+    },
+    {
+      "name": "讨论误报率不触发",
+      "hook": "label-false-positive.js",
+      "payload": {
+        "session_id": "s1",
+        "prompt": "误报率应该怎么统计？"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "系统回显不触发",
+      "hook": "label-false-positive.js",
+      "payload": {
+        "session_id": "s1",
+        "prompt": "Stop hook feedback: 这是误报"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "没有拦截事件时不输出",
+      "hook": "label-false-positive.js",
+      "payload": {
+        "session_id": "s9",
+        "prompt": "这是误报"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "子 Agent 回传含「这是误报」→ 不标注",
+      "hook": "label-false-positive.js",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-echo\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0001\",\"hook\":\"verify-timeliness-claims.js\",\"event\":\"Stop\",\"session\":\"s-echo\"}\n"
+      },
+      "payload": {
+        "session_id": "s-echo",
+        "prompt": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back] 上一条这是误报，已剔除。"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "合并入口 user-prompt-hooks 明确说误报 → 标注并回执",
+      "hook": "user-prompt-hooks.js",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-m1\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0001\",\"hook\":\"verify-timeliness-claims.js\",\"event\":\"Stop\",\"session\":\"s-merged\"}\n"
+      },
+      "payload": {
+        "session_id": "s-merged",
+        "prompt": "这是误报"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "已记录误报"
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "同一条拦截重复标注只记一次",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-2\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0008\",\"hook\":\"verify-completion-claims.js\",\"event\":\"Stop\",\"session\":\"s2\"}\n"
+      },
+      "steps": [
+        {
+          "name": "第一次标注",
+          "hook": "label-false-positive.js",
+          "payload": {
+            "session_id": "s2",
+            "prompt": "这是误报"
+          },
+          "expect": {
+            "context": "present",
+            "contextContains": "已记录误报"
+          }
+        },
+        {
+          "name": "第二次不再重复记录",
+          "hook": "label-false-positive.js",
+          "payload": {
+            "session_id": "s2",
+            "prompt": "这次是误报"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# 运行时状态与测试记录（不入库）
+.tmp/
+state/
+compiler/.state/
+compiler/.jcompile-last-test*.json
+compiler/pending-mistakes.jsonl
+compiler/targets.local.json
+.jcompile-state/
+*.jcompile-bak-*
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,29 @@
+{
+  "institution": "INS-0005",
+  "hooks": [
+    "warn-generic-cwd.js"
+  ],
+  "cases": [
+    {
+      "name": "通用目录启动 → exit 2 + 告警",
+      "hook": "warn-generic-cwd.js",
+      "payload": {
+        "cwd": "C:\\Windows\\System32"
+      },
+      "expect": {
+        "exitCode": 2,
+        "stderrContains": "记忆分桶警告"
+      }
+    },
+    {
+      "name": "真实项目目录启动 → 放行",
+      "hook": "warn-generic-cwd.js",
+      "payload": {
+        "cwd": "D:\\projects\\demo"
+      },
+      "expect": {
+        "exitCode": 0
+      }
+    }
+  ]
+}
