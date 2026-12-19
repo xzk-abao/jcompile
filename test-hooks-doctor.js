@@ -166,6 +166,57 @@ test('Codex 原始 hooks 保留，Windows 实际命令覆盖普通命令，超�
   hooks.Stop[0].hooks[0].commandWindows = 'echo disabled';
   assert.equal(read().status, process.platform === 'win32' ? 'FAIL' : 'PASS');
 });
+test('Codex 信任状态区分已信任/未信任/禁用/配置变动', () => {
+  const jcompile = require('./compiler/jcompile');
+  const group = { hooks: [{ type: 'command', command: 'node "/x/inject-ledger.js"', timeout: 10 }] };
+  const doc = { hooks: { SessionStart: [group] } };
+  const hooksFile = path.join(tmp, 'codex-trust', 'hooks.json');
+  const key = `${path.resolve(hooksFile)}:session_start:0:0`;
+  const hash = jcompile.codexHookHash('SessionStart', group, jcompile.codexHandlerTable('SessionStart', group.hooks[0]));
+  const status = (configText) => jcompile.codexTrustStatus(doc, { hooksFile, configText });
+  assert.equal(status('').status, 'untrusted');
+  assert.equal(status('[hooks.state]').status, 'untrusted');
+  assert.equal(status(`[hooks.state.'${key}']\nenabled = true\ntrusted_hash = "${hash}"`).status, 'trusted');
+  const off = status(`[hooks.state.'${key}']\nenabled = false\ntrusted_hash = "${hash}"`);
+  assert.equal(off.status, 'disabled');
+  assert.match(off.issues.join('\n'), /未启用/);
+  const changed = status(`[hooks.state.'${key}']\nenabled = true\ntrusted_hash = "sha256:deadbeef"`);
+  assert.equal(changed.status, 'modified');
+  assert.match(changed.issues.join('\n'), /不一致/);
+});
+test('doctor：Codex 未信任报 ERROR 并失败，已信任才显示生效层级', () => {
+  const jcompile = require('./compiler/jcompile');
+  const manifest = require('./compiler/hooks-doctor').loadManifest();
+  const hooks = {};
+  for (const { event, script, targets, timeout } of manifest.hooks) {
+    if (!targets.codex) continue;
+    const handler = { type: 'command', command: 'node "' + path.join(__dirname, script) + '"', timeout: targets.codex.timeout ?? timeout };
+    (hooks[event] ??= []).push({ hooks: [handler] });
+  }
+  const codexHooks = path.join(tmp, 'codex-doctor', 'hooks.json');
+  const codexConfig = path.join(tmp, 'codex-doctor', 'config.toml');
+  fs.mkdirSync(path.dirname(codexHooks), { recursive: true });
+  fs.writeFileSync(codexHooks, JSON.stringify({ hooks }));
+  fs.writeFileSync(codexConfig, '');
+  const env = { JCOMPILE_CODEX_HOOKS: codexHooks, JCOMPILE_CODEX_CONFIG: codexConfig };
+  const denied = cli('jcompile', ['doctor', '--targets', 'codex'], env);
+  assert.equal(denied.status, 1);
+  assert.match(denied.stdout, /ERROR Codex hooks\.json 已接线但未找到 \[hooks\.state\] 信任记录/);
+  assert.match(denied.stdout, /Codex 生效状态：.*宿主信任 未信任.*事件实际触发 未实测/);
+  const label = (e) => e.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  const lines = [];
+  for (const [event, groups] of Object.entries(hooks)) {
+    groups.forEach((group, gi) => group.hooks.forEach((handler, hi) => {
+      const key = `${path.resolve(codexHooks)}:${label(event)}:${gi}:${hi}`;
+      const hash = jcompile.codexHookHash(event, group, jcompile.codexHandlerTable(event, handler));
+      lines.push(`[hooks.state.'${key}']`, 'enabled = true', `trusted_hash = "${hash}"`);
+    }));
+  }
+  fs.writeFileSync(codexConfig, lines.join('\n') + '\n');
+  const trusted = cli('jcompile', ['doctor', '--targets', 'codex'], env);
+  assert.equal(trusted.status, 0, trusted.stdout);
+  assert.match(trusted.stdout, /Codex 生效状态：.*宿主信任 已信任.*事件实际触发 未实测/);
+});
 test('Stop 总入口在 DSH 与普通宿主下都执行全部 5 个模块', () => {
   const stop = require('./stop-hooks');
   const previous = process.env.JCOMPILE_HOST;

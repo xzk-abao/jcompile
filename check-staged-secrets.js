@@ -7,7 +7,7 @@
  *   2. git commit 时检查已暂存文件名与 diff 内容：.env、私钥/凭据文件、
  *      禁止入库目录、高置信度密钥格式。
  *
- * 只读 git（diff --cached），不执行提交；任何异常静默放行。
+ * 只读 git（diff --cached），不执行提交；检查自身异常由调用方按 fail-closed 阻断。
  */
 
 const { spawnSync } = require('node:child_process');
@@ -41,60 +41,60 @@ function deny(reason, session) {
 
 function git(cwd, args) {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
-  return r.status === 0 ? String(r.stdout || '') : '';
+  if (r.error) throw new Error(`git ${args[0]} 执行失败：${r.error.message}`);
+  if (r.status !== 0) throw new Error(`git ${args[0]} 退出码 ${r.status}，无法核对暂存内容`);
+  return String(r.stdout || '');
 }
 
 function evaluate(input) {
-  try {
-    const session = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || 'default');
-    const toolName = String((input && input.tool_name) || '');
-    if (toolName && !SHELL_TOOL.test(toolName)) return null;
-    const command = String((input && input.tool_input && input.tool_input.command) || '');
-    if (!/\bgit\s+(add|commit)\b/.test(command)) return null;
+  const session = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || 'default');
+  const toolName = String((input && input.tool_name) || '');
+  if (toolName && !SHELL_TOOL.test(toolName)) return null;
+  const command = String((input && input.tool_input && input.tool_input.command) || '');
+  if (!/\bgit\s+(add|commit)\b/.test(command)) return null;
 
-    // 禁止 git add . / -A / --all：暂存清单不可控
-    if (/\bgit\s+add\b[^;&|]*(?:^|\s)(?:\.|-A|--all)(?=\s|$)/.test(command)) {
-      return deny('暂存被拦截（INS-0018）：禁止 git add . / -A / --all。请逐个文件 git add，并在暂存前确认清单。', session);
+  // 禁止 git add . / -A / --all：暂存清单不可控
+  if (/\bgit\s+add\b[^;&|]*(?:^|\s)(?:\.|-A|--all)(?=\s|$)/.test(command)) {
+    return deny('暂存被拦截（INS-0018）：禁止 git add . / -A / --all。请逐个文件 git add，并在暂存前确认清单。', session);
+  }
+
+  if (!/\bgit\s+commit\b/.test(command)) return null;
+
+  const cwd = String((input && input.cwd) || process.cwd());
+  const staged = git(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
+  if (!staged.length) return null;
+
+  const badFiles = staged.filter((f) => {
+    if (/\.env\.(example|sample|template)$/i.test(f)) return false;
+    return FORBIDDEN_PATH.some((re) => re.test(f));
+  });
+  if (badFiles.length) {
+    return deny([
+      '提交被拦截（INS-0018）：暂存区包含禁止入库的敏感材料。',
+      ...badFiles.map((f) => '  · ' + f),
+      '请 git restore --staged <文件> 移出暂存区；确需提交时先脱敏并征得用户确认。',
+    ].join('\n'), session);
+  }
+
+  const diff = git(cwd, ['diff', '--cached', '--no-color']);
+  let file = '';
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++ ')) {
+      file = line.slice(4);
+      continue;
     }
-
-    if (!/\bgit\s+commit\b/.test(command)) return null;
-
-    const cwd = String((input && input.cwd) || process.cwd());
-    const staged = git(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
-    if (!staged.length) return null;
-
-    const badFiles = staged.filter((f) => {
-      if (/\.env\.(example|sample|template)$/i.test(f)) return false;
-      return FORBIDDEN_PATH.some((re) => re.test(f));
-    });
-    if (badFiles.length) {
-      return deny([
-        '提交被拦截（INS-0018）：暂存区包含禁止入库的敏感材料。',
-        ...badFiles.map((f) => '  · ' + f),
-        '请 git restore --staged <文件> 移出暂存区；确需提交时先脱敏并征得用户确认。',
-      ].join('\n'), session);
-    }
-
-    const diff = git(cwd, ['diff', '--cached', '--no-color']);
-    let file = '';
-    for (const line of diff.split('\n')) {
-      if (line.startsWith('+++ ')) {
-        file = line.slice(4);
-        continue;
-      }
-      if (!line.startsWith('+') || line.startsWith('+++')) continue;
-      // fixtures 里放的是密钥格式样例，不是真凭据
-      if (/fixtures\//i.test(file)) continue;
-      for (const re of SECRET) {
-        if (re.test(line)) {
-          return deny([
-            '提交被拦截（INS-0018）：暂存内容命中高置信度密钥格式（' + String(re) + '）。',
-            '请把密钥移到本地环境变量或未跟踪文件；笔记/代码里不写密钥。',
-          ].join('\n'), session);
-        }
+    if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    // fixtures 里放的是密钥格式样例，不是真凭据
+    if (/fixtures\//i.test(file)) continue;
+    for (const re of SECRET) {
+      if (re.test(line)) {
+        return deny([
+          '提交被拦截（INS-0018）：暂存内容命中高置信度密钥格式（' + String(re) + '）。',
+          '请把密钥移到本地环境变量或未跟踪文件；笔记/代码里不写密钥。',
+        ].join('\n'), session);
       }
     }
-  } catch { /* 异常静默放行 */ }
+  }
   return null;
 }
 
@@ -117,8 +117,18 @@ if (require.main === module) {
           permissionDecisionReason: out.reason,
         },
       }));
-    } catch {
-      process.exit(0);
+    } catch (e) {
+      // 安全类检查异常不得静默放行
+      const reason = `安全检查 staged-secrets 异常，未能确认安全，已按 fail-closed 阻断：${e && e.message ? e.message : e}`;
+      process.stdout.write(JSON.stringify({
+        decision: 'block',
+        reason,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: reason,
+        },
+      }));
     }
   });
 }

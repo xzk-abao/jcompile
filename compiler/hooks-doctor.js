@@ -209,9 +209,11 @@ function loadManifest() {
   if (manifest.schema_version !== 1 || !Array.isArray(manifest.hooks)) throw Error('清单版本或结构错误');
   const ids = new Set();
   const pairs = new Set();
-  for (const { id, event, script, targets, timeout } of manifest.hooks) {
+  for (const { id, event, script, targets, timeout, failure_policy } of manifest.hooks) {
     const pair = event + '/' + script;
     if (!id || !event || !/^[\w-]+\.js$/.test(script) || ids.has(id) || pairs.has(pair)) throw Error('清单条目无效或重复 ' + pair);
+    if (failure_policy !== 'open' && failure_policy !== 'closed') throw Error('清单 failure_policy 必须是 open|closed ' + id);
+    if (id === 'pretool-shell' && failure_policy !== 'closed') throw Error('安全检查入口 pretool-shell 必须 fail-closed');
     ids.add(id);
     pairs.add(pair);
     if (!Object.keys(targets).length) throw Error('清单缺少 target ' + id);

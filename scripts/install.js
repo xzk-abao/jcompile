@@ -273,17 +273,24 @@ function renderReviewerPrompt() {
   return readText(path.join(REPO, 'retro', 'reviewer-prompt.md')).replace(/\{\{JCOMPILE_REPO\}\}/g, REPO_SLASH);
 }
 
-function installSkill(home, name, files) {
-  const dir = path.join(home, '.claude', 'skills', name);
-  try {
-    if (fs.lstatSync(dir).isSymbolicLink()) {
-      warn(`~/.claude/skills/${name} 是符号链接（已存在外部 skill），跳过不覆盖；请自行合并或移除后重跑`);
-      return null;
-    }
-  } catch { /* 不存在 */ }
-  const dest = path.join(dir, 'SKILL.md');
-  writeIfChanged(dest, files);
-  return dest;
+// Claude Code 与 Codex 的用户级 skill 发现位置不同，两份都写，避免只装 Claude 侧
+const SKILL_HOST_DIRS = ['.claude/skills', '.agents/skills'];
+
+function installSkill(home, name, text) {
+  const installed = [];
+  for (const relDir of SKILL_HOST_DIRS) {
+    const dir = path.join(home, ...relDir.split('/'), name);
+    try {
+      if (fs.lstatSync(dir).isSymbolicLink()) {
+        warn(`~/${relDir}/${name} 是符号链接（已存在外部 skill），跳过不覆盖；请自行合并或移除后重跑`);
+        continue;
+      }
+    } catch { /* 不存在 */ }
+    const dest = path.join(dir, 'SKILL.md');
+    writeIfChanged(dest, text);
+    installed.push({ rel: `${relDir}/${name}/SKILL.md`, dest });
+  }
+  return installed;
 }
 
 // ---------- 项目脚手架 ----------
@@ -372,7 +379,7 @@ function scaffoldProject(dir) {
       '```task-match',
       '写代码 / 改代码 :: /(写|修改|改|实现|新增|修复|重构|优化)[^\\n。？！]{0,40}(代码|功能|接口|方法|函数|脚本|测试|bug|类|模块|页面|组件)|修(?:复|改|一下)?[^\\n。？！]{0,10}\\bbug\\b|重构|单测|单元测试|\\bTDD\\b/i',
       '改配置 :: /(改|修改|调整|更新)[^\\n。？！]{0,12}(配置|settings|hooks?|路由|模型|contract\\.yaml)|settings\\.json/i',
-      'Git 暂存 / 提交 :: /\\bgit\\s+(add|commit|push|status|diff|log)\\b|(?:提交(?:一下|代码|改动|变更|这次|本批|到|[，,。！？!?\\s]|$)|暂存|commit|push|推送)/i',
+      'Git 暂存 / 提交 :: /(?:\\bgit\\s+(?:add|commit|push)\\b)|(?:(?<!不)(?<!未)(?<!别)(?<!勿)(?<!没)(?<!再)(?<!不要)(?<!不要 )(?<!没有)(?<!暂不)(?<!无需)(?<!不用)(?:提交(?![了过吗么?？])(?:一下|代码|改动|变更|这次|本次|本批|到|并|和|[，,。！？!?\\s]|$)|暂存(?![了过])|commit\\b(?![了过])|push\\b(?![了过])|推送(?![了过])))/i',
       '联网查证 / 时效性回答 :: /(最新|实时|查证|核实|联网|搜一下|搜索|\\bstar\\b|版本号|价格|多少钱|发布了|官网)/i',
       '```',
       '',
@@ -416,11 +423,15 @@ function install(opts) {
   files['.claude/jcompile/reviewer-prompt.md'] = sha1(promptText);
   log(`复盘评审提示 -> ${promptDest}`);
 
-  for (const skill of ['research-before-build', 'incident-docs']) {
-    const text = readText(path.join(REPO, 'skills', skill, 'SKILL.md'));
-    const dest = installSkill(home, skill, text);
-    if (dest) {
-      files[`.claude/skills/${skill}/SKILL.md`] = sha1(text);
+  const skillRoot = path.join(REPO, 'skills');
+  const skillNames = fs.readdirSync(skillRoot, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && fs.existsSync(path.join(skillRoot, e.name, 'SKILL.md')))
+    .map((e) => e.name)
+    .sort();
+  for (const skill of skillNames) {
+    const text = readText(path.join(skillRoot, skill, 'SKILL.md'));
+    for (const { rel, dest } of installSkill(home, skill, text)) {
+      files[rel] = sha1(text);
       log(`skill ${skill} -> ${dest}`);
     }
   }
@@ -513,15 +524,27 @@ function install(opts) {
     const d = run(['doctor', '--targets', targets.join(',')]);
     const out = String(d.stdout || '').trim();
     console.log(out);
-    if (d.status !== 0) throw new Error('doctor 自检未通过，请按上方 ERROR 修复');
+    const codexUntrusted = targets.includes('codex') && /ERROR Codex .*(信任记录|trusted_hash|未启用|hooks\.state)/.test(out);
+    if (d.status !== 0) {
+      if (codexUntrusted) {
+        throw new Error('Codex 钩子配置已写入并完成接线核对，但宿主信任未通过，钩子不会执行；请在 Codex 中信任 hooks 后重跑 doctor（安装尚未生效）');
+      }
+      throw new Error('doctor 自检未通过，请按上方 ERROR 修复');
+    }
     for (const target of targets) {
       if (!new RegExp(`hook 接线 PASS ${target} `, 'm').test(out)) {
         throw new Error(`doctor 未报告 hook 接线 PASS ${target}`);
       }
     }
-    log(`doctor 自检通过（${targets.join(', ')}）`);
+    if (targets.includes('codex') && !/Codex 生效状态：.*宿主信任 已信任/.test(out)) {
+      throw new Error('doctor 未报告 Codex 宿主信任通过（配置已写入并接线核对，但钩子未必生效）');
+    }
+    log(`doctor 自检通过（${targets.join(', ')}；配置与接线已核对，事件实际触发未实测）`);
+  } else {
+    log('已跳过自检（--no-verify）：配置已写入，接线、宿主信任与实际生效均未核对');
+    return;
   }
-  log(`安装完成（home=${home}，端：${targets.join(', ')}）`);
+  log(`安装完成（home=${home}，端：${targets.join(', ')}；配置已写入、接线已核对${targets.includes('codex') ? '、宿主信任已确认' : ''}，事件实际触发未实测）`);
 }
 
 function uninstall(opts) {

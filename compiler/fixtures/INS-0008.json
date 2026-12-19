@@ -63,7 +63,21 @@
                 "name": "Bash",
                 "input": {
                   "command": "npm test"
-                }
+                },
+                "id": "tu-ok-1"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu-ok-1",
+                "is_error": false,
+                "content": "ok"
               }
             ]
           }
@@ -232,11 +246,342 @@
       "expect": {
         "decision": "block"
       }
+    },
+    {
+      "name": "命令只发起、没有 tool_result 执行结果 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu-nores",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试全部通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "测试命令执行失败（is_error=true）→ 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu-fail",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu-fail",
+                "is_error": true,
+                "content": "tests failed"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "只跑 git status 成功 → 不当作完成证据",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu-status",
+                "name": "Bash",
+                "input": {
+                  "command": "git status"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu-status",
+                "is_error": false,
+                "content": "clean"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "执行 git diff 成功 → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu-diff",
+                "name": "Bash",
+                "input": {
+                  "command": "git diff"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu-diff",
+                "is_error": false,
+                "content": "diff --git ..."
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "声明测试通过但同段写未运行 → 仍拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修好了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试全部通过。未运行：本机没装依赖。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "验收标准里引用“测试通过”字样 → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "v1 的验收标准怎么定"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "我建议验收标准写成“测试通过”且 doctor 无 ERROR，先供你确认。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "说明被拦截字样本身（自引用）→ 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "上一版为什么被拦了"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "上一版回复被完成声明校验拦截——被拦下的是我在验收口径里写的“测试通过”字样，那只是验收标准讨论，不是完成声明。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "讨论句之外另有真实完成声明 → 仍拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修好了吗"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "方案讨论里提到的“测试通过”验收标准先放着。已修复，测试全部通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
     }
   ],
   "scenarios": [
     {
-      "name": "Codex：PostToolUse 总入口记录 npm test → 完成声明放行",
+      "name": "Codex：PostToolUse 总入口记录 npm test（执行成功）→ 完成声明放行",
       "steps": [
         {
           "name": "总入口记录 npm test",
@@ -246,6 +591,10 @@
             "tool_name": "shell",
             "tool_input": {
               "command": "npm test"
+            },
+            "tool_response": {
+              "exit_code": 0,
+              "stdout": "ok"
             }
           },
           "expect": {
@@ -266,7 +615,7 @@
       ]
     },
     {
-      "name": "Codex：PostToolUse 记录 npm test → 完成声明放行",
+      "name": "Codex：PostToolUse 只记录 npm test 命令、无成功结果 → 完成声明拦截",
       "steps": [
         {
           "name": "记录 npm test",
@@ -290,7 +639,7 @@
             "last_assistant_message": "已修复，测试通过。"
           },
           "expect": {
-            "decision": "allow"
+            "decision": "block"
           }
         }
       ]
@@ -318,6 +667,182 @@
           "payload": {
             "session_id": "s3",
             "last_assistant_message": "已修复，测试通过。"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：activity 记录测试执行成功 → 放行",
+      "steps": [
+        {
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "codex-ok",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "npm test"
+            },
+            "tool_response": {
+              "exit_code": 0,
+              "stdout": "ok"
+            }
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "codex-ok",
+            "stop_hook_active": false,
+            "last_assistant_message": "已修复，测试全部通过。"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：activity 记录测试执行失败 → 拦截",
+      "steps": [
+        {
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "codex-fail",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "npm test"
+            },
+            "tool_response": {
+              "exit_code": 1,
+              "stderr": "failed"
+            }
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "codex-fail",
+            "stop_hook_active": false,
+            "last_assistant_message": "已修复，测试全部通过。"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：activity 只有命令文本、无成功结果（未知）→ 拦截",
+      "steps": [
+        {
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "codex-unknown",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "npm test"
+            },
+            "tool_response": "ok\n"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "codex-unknown",
+            "stop_hook_active": false,
+            "last_assistant_message": "已修复，测试全部通过。"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：activity 记录命令超时 → 拦截",
+      "steps": [
+        {
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "codex-timeout",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "npm test"
+            },
+            "tool_response": {
+              "timed_out": true
+            }
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "codex-timeout",
+            "stop_hook_active": false,
+            "last_assistant_message": "已修复，测试全部通过。"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：activity 只有 git status 成功 → 拦截",
+      "steps": [
+        {
+          "hook": "record-activity.js",
+          "payload": {
+            "session_id": "codex-status",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git status"
+            },
+            "tool_response": {
+              "exit_code": 0,
+              "stdout": "clean"
+            }
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "codex-status",
+            "stop_hook_active": false,
+            "last_assistant_message": "已修复。"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
           },
           "expect": {
             "decision": "block"

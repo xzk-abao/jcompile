@@ -31,6 +31,8 @@ node test-jcompile-stats.js                      # 拦截统计纯函数回归
 node test-parse-exceptions.js                    # parseExceptions 纯函数回归
 node test-check-powershell-inline.js             # 内联 PowerShell 钩子回归
 node test-hooks-fixes.js                         # 钩子关键修复回归
+node scripts/check-public-export.js              # 公开导出前检查：脱敏 + registry 完整性 + 运行态文件
+node test-check-public-export.js                 # 公开导出检查自测
 node test-dsh-runtime.js                         # DSH 原生 Linux node 运行时冒烟（WSL 下运行）
 ```
 
@@ -83,7 +85,7 @@ compiler/
 
 `status`：`draft` / `active` / `challenged`（误报待修）/ `dormant`（未挂载）/ `retired`。
 
-字段约束（doctor 校验）：`scope`=global/project/machine、`class`=mechanical/truth/semantic/governance、`carrier`=rule/hook/hook+skill/skill/hook+rule、`severity`=critical/high/medium/low、`status`=上述枚举、`agents` 取 claude/codex/dsh；`wire.event` 必须为已知事件；`wire.matcher` / `wire.codex_matcher` 可选字符串（分别核对 Claude settings 与 Codex hooks.json 的 group matcher）。枚举/类型错误为 ERROR，非 truth 制度 `trigger`/`action` 为空为 WARN。
+字段约束（doctor 校验）：`scope`=global/project/machine、`class`=mechanical/truth/semantic/governance、`carrier`=rule/hook/hook+skill/skill/hook+rule、`severity`=critical/high/medium/low、`status`=上述枚举、`agents` 取 claude/codex/dsh；`wire.event` 必须为已知事件；`wire.matcher` / `wire.codex_matcher` 可选字符串（分别核对 Claude settings 与 Codex hooks.json 的 group matcher）。枚举/类型错误为 ERROR，非 truth 制度 `trigger`/`action` 为空为 WARN。枚举与 `registry.note` 字段说明的唯一来源是 `compiler/registry-schema.js`：`note` 由 schema 生成，doctor 发现 `note` 过期会 WARN，运行 `node compiler/jcompile.js schema --write` 刷新；新增枚举值只改 schema 文件。跨宿主能力支持/已配置/实测状态见根 `README.md` 的跨宿主能力矩阵。
 
 状态转 `active` 门禁：`status <ID> active` 先校验字段与非空 `trigger`/`action`；hook 类还要求有 wire、fixtures 且同时有正例与反例，并通过与当前内容指纹一致的回归测试；`retired` 不能直接恢复，需显式 `--force` 并在 `--reason` 说明。
 
@@ -160,7 +162,7 @@ node compiler/jcompile.js mistake --text "AI 编造了一个不存在的配置�
 | 完整台账、doctor、全量回归 | Windows Node（`node compiler/jcompile.js ...`） |
 | Claude Code 接线 / 运行 | Windows（`scripts/install.js` 写入 `~/.claude/settings.json`） |
 | Codex 接线 / 运行 | Windows（`--codex`；hooks 需在 Codex 中信任，doctor 检查 `[hooks.state]`） |
-| DSH 接线 / 运行 | Windows 侧 DSH（`--dsh`：`~/.config/jcompile/dsh-hooks.json` + `~/.dsh/cordis.patch.yml`），桥接插件 `@deepseek-ai/dsh-hooks-claude-code` 需已装在所用 profile |
+| DSH 接线 / 运行 | Windows 侧 DSH（`--dsh`：`~/.config/jcompile/dsh-hooks.json` + `~/.dsh/cordis.patch.yml`），桥接插件 `@deepseek-ai/dsh-hooks-claude-code` 需已装在所用 profile；当前只验证到配置生成、`doctor` 静态对账与钩子进程探针，未在真实 DSH 进程里实跑整条链路 |
 | WSL 调用管理命令 | `bash scripts/jcompile-wsl.sh doctor\|test\|ledger\|stats\|pending`（调用 Windows node） |
 | WSL 侧 DSH 接线检查 | WSL Linux node + `compiler/hooks-doctor.js --target dsh` |
 | DSH 原生 Linux node 冒烟 | `node test-dsh-runtime.js` |
@@ -171,13 +173,31 @@ node compiler/jcompile.js mistake --text "AI 编造了一个不存在的配置�
 
 ## 边界
 
-- **只读配置**：`jcompile` / `hooks-doctor` 只读 `settings.json`、`hooks.json`、`config.toml`、`dsh-hooks.json`，不自动改接线（只有 `scripts/install.js` 按用户显式运行写入，且保留已有条目、改前备份）。doctor 按命令中脚本 token 的 realpath 精确比对（同名脚本放在别处不算接线）；wire 带 `matcher` 时核对 Claude settings 的 group matcher；Codex 信任逐事件核对：按 Codex `hook_hash` 算法计算每个 handler 的当前哈希，比对 `config.toml` 的 `[hooks.state]` 对应键的 `trusted_hash` 与 `enabled`，缺记录/缺哈希/不一致/未启用分别 WARN。
+- **只读配置**：`jcompile` / `hooks-doctor` 只读 `settings.json`、`hooks.json`、`config.toml`、`dsh-hooks.json`，不自动改接线（只有 `scripts/install.js` 按用户显式运行写入，且保留已有条目、改前备份）。doctor 按命令中脚本 token 的 realpath 精确比对（同名脚本放在别处不算接线）；wire 带 `matcher` 时核对 Claude settings 的 group matcher；Codex 信任逐事件核对：按 Codex `hook_hash` 算法计算每个 handler 的当前哈希，比对 `config.toml` 的 `[hooks.state]` 对应键的 `trusted_hash` 与 `enabled`，缺记录/缺哈希/不一致/未启用分别报 ERROR 并使 doctor 退出非零；doctor 同时打印 `Codex 生效状态：配置已写入 → 接线已核对 → 宿主信任 … → 事件实际触发 未实测`，安装器只在宿主信任通过后报告安装完成。
 - **测试记录可追溯**：`test` 不传 ID 写全量记录并计算每条制度内容指纹（registry 条目、fixture、hook 脚本与 `lib/`），传 ID 写独立单项记录；doctor 要求存在全量记录、覆盖所有 active/challenged 且有 fixtures 的制度；台账/hook/fixture 变化后旧指纹失效，会提示重跑。
-- **拦截统计口径**：doctor 只报用户明确标注的误报数及其占全部拦截比例（真实误报率下限）；Agent 标注的疑似误报单独统计待用户确认；未标注不代表正确拦截。
-- **hook 必须 fail-open**：异常静默放行，不能阻塞会话；测试覆盖允许路径。
+- **拦截统计口径**：doctor 按 确认正确拦截 / 用户明确误报 / 疑似误报 / 未裁定 四类统计（互斥优先级：误报 > 正确 > 疑似），并分列安全拦截（PreToolUse）与流程校验（Stop/UserPromptSubmit）；误报率只报用户明确误报占全部拦截的比例（真实误报率下限），未标注不代表正确拦截。
+- **故障策略按检查类型区分**：安全拦截类（`pretool-shell-checks.js`：提交门、内联 PowerShell、暂存敏感材料）fail-closed——子检查异常、输入无法解析或 `git diff --cached` 失败时输出 deny 并说明是检查故障，不能当作已受保护放行；提示/采集/回复校验类（SessionStart、UserPromptSubmit、PostToolUse、Stop）仍 fail-open，单个检查异常只跳过自身，不阻塞正常任务。`hooks.manifest.json` 每个入口用 `failure_policy: closed|open` 显式声明，`pretool-shell` 必须为 `closed`。
 - **治理类不机械化**：价值观边界只进规则 checklist，不进 hook。
 - **fixtures 同时是误报台账**：发现误报，先加反例让它失败，再修 hook 或加豁免。
+- **Windows DSH 未实跑整链路**：当前只做了配置生成、doctor 静态对账与钩子进程探针；真实 DSH 进程内整条插件链路与干净用户人工验收尚未实测，对外说明必须如实标注。
 - **CLI 可 require 约定**：把 CLI 脚本改造成可单测纯函数时，命令分发必须包在 `if (require.main === module)` 内；模块末尾导出纯函数。
+
+## 发布前检查清单
+
+每次准备推送/发布公开版前逐项跑完（退出码全为 0 才可发布）：
+
+1. 全量回归：`node compiler/jcompile.js test`（当前 170 个用例）。
+2. 自测脚本：`node --test test-hooks-doctor.js`、`node test-jcompile-stats.js`、`node test-parse-exceptions.js`、`node test-check-powershell-inline.js`、`node test-hooks-fixes.js`、`node test-check-public-export.js`。
+3. 安装器冒烟（用临时 home，不碰真实用户目录）：
+   - `node scripts/install.js --home <临时目录> --codex --dsh` → 临时 home 无 Codex 信任记录，预期 doctor 报 `ERROR Codex ... 信任记录` 且安装器以非零退出并提示“配置已写入并接线核对，但宿主信任未通过，钩子不会执行”，不得显示安装完成；随后在临时 `~/.codex/config.toml` 按 doctor 提示写入 `[hooks.state]` 信任记录再跑 → fixture 全过、doctor 三端 PASS、安装器显示安装完成；
+   - `node scripts/install.js --home <临时目录> --no-verify` → 明确提示已跳过自检、接线/宿主信任/实际生效均未核对；
+   - 同一条命令再跑一遍 → 幂等：受管规则块与钩子不重复，用户已有内容保留；
+   - `node scripts/install.js --home <临时目录> --uninstall` → 受管内容移除、用户原有内容保留；
+   - `node scripts/install.js --project <临时项目>` → 生成 `AGENTS.md`、`contract.yaml`、`docs/任务类型-制度索引.md`，且任务索引可被匹配。
+4. 接线对账：`node compiler/jcompile.js doctor --targets claude,codex,dsh`（按实际安装端传）。
+5. 公开导出检查：`node scripts/check-public-export.js`（脱敏、registry 字段完整性、运行态文件未被 git 跟踪）。
+6. git 检查：`git status` 确认 `compiler/.state/`、`compiler/.jcompile-last-test*.json`、`.tmp/` 等未入库；`.sh` 由 `.gitattributes` 保持 LF。
+7. 人工验收：新 Windows 用户或干净机器按根 `README.md` 从零安装走查；未完成前不宣称 v1 完成。
 
 ## 环境变量（测试/隔离用）
 

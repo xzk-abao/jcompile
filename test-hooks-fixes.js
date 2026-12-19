@@ -35,5 +35,31 @@ if (typeof rt.resolveRetroCmd === 'function') {
   check('resolveRetroCmd 返回存在的文件', Boolean(p) && fs.existsSync(p), p);
 }
 
+// 4) PreToolUse 安全检查 fail-closed：子检查异常时阻断并说明，不当作已受保护
+const pretool = require('./pretool-shell-checks');
+const withChecks = (mod, list, fn) => {
+  const saved = mod.checks.slice();
+  mod.checks.length = 0;
+  mod.checks.push(...list);
+  try { return fn(); } finally { mod.checks.length = 0; mod.checks.push(...saved); }
+};
+const pr = withChecks(pretool, [{ id: 'probe-security', mod: { evaluate() { throw new Error('probe-boom'); } } }],
+  () => pretool.evaluateAll({ tool_name: 'Bash', tool_input: { command: 'echo hello' }, session_id: 'probe' }));
+check('pretool 安全检查异常时 fail-closed 阻断', Boolean(typeof pr === 'string' && /probe-security/.test(pr) && /fail-closed/.test(pr)), pr ? String(pr).slice(0, 100) : 'null');
+const malformed = spawnSync(process.execPath, [path.join(__dirname, 'pretool-shell-checks.js')], { input: 'not json', encoding: 'utf8', windowsHide: true });
+let malformedOut = null;
+try { malformedOut = JSON.parse(malformed.stdout); } catch {}
+check('pretool 输入解析失败时 fail-closed 阻断', malformed.status === 0 && Boolean(malformedOut) && malformedOut.decision === 'block' && /fail-closed/.test(String(malformedOut.reason)), String(malformed.stdout || '').slice(0, 140));
+const okRun = spawnSync(process.execPath, [path.join(__dirname, 'pretool-shell-checks.js')], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo hello' }, session_id: 'probe' }), encoding: 'utf8', windowsHide: true });
+check('pretool 正常路径不误拦', okRun.status === 0 && String(okRun.stdout || '').trim() === '', String(okRun.stdout || '').slice(0, 80));
+
+// 5) 提示型合并入口：单个检查异常只跳过自身，不阻塞正常任务
+const promptHooks = require('./user-prompt-hooks');
+const promptOut = withChecks(promptHooks, [
+  { evaluateAll() { throw new Error('probe-advisory'); } },
+  { evaluate() { return 'ok'; } },
+], () => promptHooks.evaluateAll({ prompt: 'hi' }));
+check('提示型钩子单个检查异常不阻塞', promptOut === 'ok', String(promptOut));
+
 console.log(`\n合计：${pass}/${pass + fail} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);

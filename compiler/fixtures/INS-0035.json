@@ -87,6 +87,48 @@
         "context": "present",
         "contextContains": "已记录误报"
       }
+    },
+    {
+      "name": "明确说这次拦对了 → 记录正确拦截",
+      "hook": "label-false-positive.js",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-c1\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0002\",\"hook\":\"check-commit-gate.js\",\"event\":\"PreToolUse\",\"session\":\"s3\"}\n"
+      },
+      "payload": {
+        "session_id": "s3",
+        "prompt": "这次拦对了，本来就没授权提交"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "已记录正确拦截"
+      }
+    },
+    {
+      "name": "讨论正确拦截率不触发",
+      "hook": "label-false-positive.js",
+      "payload": {
+        "session_id": "s3",
+        "prompt": "正确拦截率应该怎么统计？"
+      },
+      "expect": {
+        "context": "absent"
+      }
+    },
+    {
+      "name": "疑似误报后用户确认拦对了 → 用户确认优先记录正确拦截",
+      "hook": "label-false-positive.js",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-c2\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0008\",\"hook\":\"verify-completion-claims.js\",\"event\":\"Stop\",\"session\":\"s4\"}\n",
+        "compiler/.state/fp-suspected.jsonl": "{\"ts\":\"2099-01-01T00:00:00.000Z\",\"eventId\":\"evt-c2\",\"rule\":\"INS-0008\",\"hook\":\"verify-completion-claims.js\",\"source\":\"agent\"}\n"
+      },
+      "payload": {
+        "session_id": "s4",
+        "prompt": "这次确实该拦"
+      },
+      "expect": {
+        "context": "present",
+        "contextContains": "已记录正确拦截"
+      }
     }
   ],
   "scenarios": [
@@ -114,6 +156,37 @@
           "payload": {
             "session_id": "s2",
             "prompt": "这次是误报"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        }
+      ]
+    },
+    {
+      "name": "标为误报后说拦对了不覆盖",
+      "files": {
+        "compiler/.state/block-events.jsonl": "{\"id\":\"evt-3\",\"ts\":\"2099-01-01T00:00:00.000Z\",\"rule\":\"INS-0002\",\"hook\":\"check-commit-gate.js\",\"event\":\"PreToolUse\",\"session\":\"s5\"}\n"
+      },
+      "steps": [
+        {
+          "name": "先标误报",
+          "hook": "label-false-positive.js",
+          "payload": {
+            "session_id": "s5",
+            "prompt": "这是误报"
+          },
+          "expect": {
+            "context": "present",
+            "contextContains": "已记录误报"
+          }
+        },
+        {
+          "name": "再说拦对了不重复记录",
+          "hook": "label-false-positive.js",
+          "payload": {
+            "session_id": "s5",
+            "prompt": "这次拦对了"
           },
           "expect": {
             "context": "absent"

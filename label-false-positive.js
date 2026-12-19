@@ -5,8 +5,9 @@
  * UserPromptSubmit hook —— 误报标注
  *
  * 用户明确说“这是误报 / 误判了 / 这次不算”时，把本会话最近 30 分钟内的
- * 一条拦截事件标成误报，写入 compiler/.state/fp-labels.jsonl。
- * jcompile doctor 用它算误报率与各规则噪音排行。
+ * 一条拦截事件标成误报，写入 compiler/.state/fp-labels.jsonl；
+ * 用户明确说“这次拦对了 / 确实该拦”时写入 fp-correct.jsonl（确认正确拦截）。
+ * jcompile doctor 用它算误报率下限与正确/误报/疑似/未裁定分类统计。
  *
  * 只认明确断言：讨论“误报率”、引用 hook 回显都不触发；任何异常静默放行。
  */
@@ -25,7 +26,12 @@ const LABELS_PATH = process.env.JCOMPILE_FP_LABELS
 const SUSPECTED_PATH = process.env.JCOMPILE_FP_SUSPECTED
   ? path.resolve(process.env.JCOMPILE_FP_SUSPECTED)
   : path.join(STATE_DIR, 'fp-suspected.jsonl');
+// 用户明确确认拦截正确：与误报互斥，用于把拦截分成有效/错误/疑似/未裁定
+const CORRECT_PATH = process.env.JCOMPILE_FP_CORRECT
+  ? path.resolve(process.env.JCOMPILE_FP_CORRECT)
+  : path.join(STATE_DIR, 'fp-correct.jsonl');
 const TRIGGER = /(这是(?:一次)?误报|这次(?:是|算)误报|误判了|误伤了|拦错了|这次不算|不该拦|标记(?:为)?误报)/;
+const CORRECT_TRIGGER = /(这次(?:拦)?(?:对|正确|得对)|确实该拦|应该拦|这次不是误报)/;
 const MAX_PROMPT = 500;
 const WINDOW_MS = 30 * 60 * 1000;
 
@@ -84,16 +90,34 @@ function evaluate(input) {
   try {
     const prompt = cleanPrompt(String((input && (input.prompt || input.user_prompt)) || '')).trim();
     if (!prompt || prompt.length > MAX_PROMPT) return null;
-    if (isSystemEchoPrompt(prompt) || !TRIGGER.test(prompt)) return null;
+    if (isSystemEchoPrompt(prompt)) return null;
+    const isFp = TRIGGER.test(prompt);
+    const isCorrect = !isFp && CORRECT_TRIGGER.test(prompt);
+    if (!isFp && !isCorrect) return null;
 
     const session = String((input && (input.session_id || input.turn_id)) || 'default');
     const labels = new Set(readJsonl(LABELS_PATH).map((l) => l && l.eventId));
+    const corrects = new Set(readJsonl(CORRECT_PATH).map((l) => l && l.eventId));
     const now = Date.now();
     const hit = readJsonl(EVENTS_PATH)
-      .filter((e) => e && e.id && !labels.has(e.id) && String(e.session) === session
+      .filter((e) => e && e.id && !labels.has(e.id) && !corrects.has(e.id)
+        && String(e.session) === session
         && now - Date.parse(e.ts) <= WINDOW_MS)
       .pop();
     if (!hit) return null;
+
+    if (isCorrect) {
+      fs.mkdirSync(path.dirname(CORRECT_PATH), { recursive: true });
+      fs.appendFileSync(CORRECT_PATH, JSON.stringify({
+        ts: new Date().toISOString(),
+        eventId: hit.id,
+        rule: hit.rule || '',
+        hook: hit.hook || '',
+        prompt: redact(prompt).slice(0, 200),
+        source: 'user',
+      }) + '\n', 'utf8');
+      return `已记录正确拦截：${hit.rule || '未标规则'}（${hit.hook || '未知 hook'}，事件 ${hit.id}）。累计统计见 ${jcompileAdminCommand('doctor')}。`;
+    }
 
     fs.mkdirSync(path.dirname(LABELS_PATH), { recursive: true });
     fs.appendFileSync(LABELS_PATH, JSON.stringify({

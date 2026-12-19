@@ -145,8 +145,18 @@ if (require.main === module) {
           permissionDecisionReason: out.reason,
         },
       }));
-    } catch {
-      process.exit(0);
+    } catch (e) {
+      // 安全类检查异常不得静默放行
+      const reason = `安全检查 powershell-inline 异常，未能确认安全，已按 fail-closed 阻断：${e && e.message ? e.message : e}`;
+      process.stdout.write(JSON.stringify({
+        decision: 'block',
+        reason,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: reason,
+        },
+      }));
     }
   });
 }

@@ -14,6 +14,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { jcompileAdminCommand } = require('./lib/hook-paths');
 const { resolveTaskIndex } = require('./lib/task-context');
+let GROUP_TITLES = {};
+try { GROUP_TITLES = require('./compiler/registry-schema.js').GROUPS || {}; } catch { /* 缺 schema 时用 group key 展示 */ }
 
 const REG = process.env.JCOMPILE_REGISTRY || path.join(__dirname, 'compiler', 'registry.json');
 const MAX = 16;
@@ -53,13 +55,44 @@ process.stdin.on('end', () => {
       )
       .sort((a, b) => SEVERITY_ORDER[a.item.severity] - SEVERITY_ORDER[b.item.severity] || a.index - b.index)
       .map(({ item }) => item);
-    const items = eligible.slice(0, MAX);
-    if (items.length === 0) process.exit(0);
-
-    const lines = items.map((i) => {
-      const action = clip(i.action);
-      return action ? `- ${i.id} ${i.name}：${action}` : `- ${i.id} ${i.name}`;
+    // 合并组成员只占一行（摘要省上下文），仍保留每个原 ID 供追溯
+    const units = [];
+    const unitByGroup = new Map();
+    for (const i of eligible) {
+      if (i.group) {
+        let u = unitByGroup.get(i.group);
+        if (!u) {
+          u = { group: i.group, items: [], order: units.length };
+          unitByGroup.set(i.group, u);
+          units.push(u);
+        }
+        u.items.push(i);
+      } else {
+        units.push({ single: i, order: units.length });
+      }
+    }
+    units.sort((a, b) => {
+      const sa = a.single ? SEVERITY_ORDER[a.single.severity] : Math.min(...a.items.map((i) => SEVERITY_ORDER[i.severity]));
+      const sb = b.single ? SEVERITY_ORDER[b.single.severity] : Math.min(...b.items.map((i) => SEVERITY_ORDER[i.severity]));
+      return sa - sb || a.order - b.order;
     });
+    const shown = units.slice(0, MAX);
+    const items = [];
+    const lines = shown.map((u) => {
+      if (u.single) {
+        const i = u.single;
+        items.push(i);
+        const action = clip(i.action);
+        return action ? `- ${i.id} ${i.name}：${action}` : `- ${i.id} ${i.name}`;
+      }
+      items.push(...u.items);
+      const g = GROUP_TITLES[u.group] || {};
+      const title = g.title || u.group;
+      const ids = u.items.map((i) => `${i.id} ${i.name}`).join(' / ');
+      const action = clip(u.items.map((i) => i.action).filter(Boolean).join('；'));
+      return action ? `- [${title}] ${ids}：${action}` : `- [${title}] ${ids}`;
+    });
+    if (lines.length === 0) process.exit(0);
     const omitted = eligible.length - items.length;
     if (omitted > 0) lines.push(`- 另有 ${omitted} 条全局/机器级高优先级制度未展示，见完整台账`);
     const cwd = String(input.cwd || process.cwd());

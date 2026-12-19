@@ -1,6 +1,6 @@
 # AI 工程化协作规则（默认包）
 
-> 本文件是公开默认包 30 条制度（A 机制类 + B 通用工作约定）的可读文本，与 `compiler/registry.json` 的 INS-XXXX 一一对应。安装器会把本文件写入用户级规则文件 `~/.claude/CLAUDE.md` 的受管片段（带 jcompile 起止注释标记），重新运行安装器可升级，`--uninstall` 可移除。
+> 本文件是公开默认包 31 条制度（A 机制类 + B 通用工作约定）的可读文本，与 `compiler/registry.json` 的 INS-XXXX 一一对应。安装器会把本文件写入用户级规则文件 `~/.claude/CLAUDE.md` 的受管片段（带 jcompile 起止注释标记），重新运行安装器可升级，`--uninstall` 可移除。
 
 ## INS-0001 时效性事实必须实时验证
 
@@ -19,7 +19,8 @@
 - 提交状态汇报以 `git log` 实测为准，防"说未提交但实际已提交"类自相矛盾。
 - 用户说"提交"后，授权绑定当前会话、有效期 10 分钟；token 过期须重新取得用户明说授权，不得沿用旧授权；不得教用户在消息里带触发关键词解锁。删除同意与提交推送授权分开列项、分开确认。
 - 推送后报告"已推送"前只读核对 `git remote -v`、本地 HEAD 与远端分支 SHA 一致，确认推到了预期远端与分支。
-- 机械强制：`flag-commit-authorization.js`（UserPromptSubmit：消息含"提交/commit/push"→写 session 绑定 token）+ `check-commit-gate.js`（PreToolUse/Bash：无 token 的 git commit/push 一律 deny）。
+- 对外不可逆动作（新建或公开 GitHub 仓、修改仓库可见性、发布 release 等）须本轮用户消息明确点名目标与动作；仅说"提交 / 推送"不推定授权，未点名先停下请求确认。
+- 机械强制：`flag-commit-authorization.js`（UserPromptSubmit：只把明确的提交/推送指令写成 session 绑定 token，按 commit / push 分别记录，否定、询问、条件、流程描述与代码引用不算授权）+ `check-commit-gate.js`（PreToolUse/Bash：无同动作 token 的 git commit/push 一律 deny）。
 
 ## INS-0003 内联 PowerShell 危险写法必须改 .ps1
 
@@ -50,7 +51,8 @@ Bash 工具里跑 PowerShell（`powershell`/`pwsh`）的硬规则：
 ## INS-0008 TDD + 看证据
 
 - 先写会失败的测试再改实现；别信"已修复"，要看测试、命令输出、diff 三样证据。没跑就写"未运行"+原因，不许糊弄"已验证"或编性能数字。
-- 配套机制：`verify-completion-claims.js`（Stop：回复含完成类声明但本轮无测试/构建/git 证据且无"未运行"说明时拦截，无法运行时必须写明未运行及原因）。
+- 误报例外：方案/验收标准/规则说明中引用或引号内的"测试通过"等字样属于讨论而非完成声明，不拦截；同一回复里另有真实完成声明时照常校验。
+- 配套机制：`verify-completion-claims.js`（Stop：回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无"未运行 + 原因"说明时拦截，失败、超时、未知结果与仅 `git status` 不算证据；`record-activity.js` 记录每条命令的 result，Codex 回退路径只认 `result=success`）。
 
 ## INS-0009 命令分级与业务库只读
 
@@ -129,8 +131,8 @@ Bash 工具里跑 PowerShell（`powershell`/`pwsh`）的硬规则：
 
 ## INS-0035 误报可标注并统计
 
-- 用户明确说"这是误报/误判了/误伤了/这次不算"时，把本会话最近 30 分钟未标注拦截写入 `fp-labels.jsonl`。
-- 模型可用 `--suspected-last` 把未标注拦截记为疑似误报（待用户确认、不计入误报率）；doctor 只报用户明确标注的误报数及占全部拦截比例（误报率下限，未标注不代表正确拦截），疑似误报单独统计；目前没有"确认正确拦截"的反馈入口，不输出已裁定误报率。
+- 用户明确说"这是误报/误判了/误伤了/这次不算"时，把本会话最近 30 分钟未标注拦截写入 `fp-labels.jsonl`；明确说"这次拦对了/确实该拦/这次不是误报"时写入 `fp-correct.jsonl`（与误报互斥，已标注不重复记录）。
+- 模型可用 `--suspected-last` 把未标注拦截记为疑似误报（待用户确认、不计入误报率；用户确认拦对了可覆盖疑似）；doctor 按确认正确 / 用户明确误报 / 疑似 / 未裁定四类统计，并分列安全拦截（PreToolUse）与流程校验（Stop/UserPromptSubmit）；误报率只报用户明确误报占全部拦截的比例（误报率下限，未标注不代表正确拦截），不输出已裁定误报率。
 - 配套机制：`label-false-positive.js`（UserPromptSubmit / 手动 CLI）。
 
 ## INS-0037 采集与文档分离：钩子只写本机状态日志
@@ -169,3 +171,9 @@ Bash 工具里跑 PowerShell（`powershell`/`pwsh`）的硬规则：
 ## INS-0047 制度 agents 登记须与 manifest 实挂点一致
 
 - 登记或变更 registry 中某制度的 agents、或新增 Agent 接线端时，逐条核对 `compiler/hooks.manifest.json` 中该制度各 hook 的实际挂载端，未挂载的端不得补记；UNSUPPORTED 的端须在 manifest 显式标注；端仅注册未实机验证时明说，不得写成已支持。
+
+## INS-0048 公开导出前须过脱敏与完整性检查
+
+- 准备把仓库公开或对外分发导出物前，运行 `node scripts/check-public-export.js`：个人信息与本机路径、密钥与私网 IP、registry 必填字段（name/trigger/action 等）非空与完整性、运行态文件未入库；退出码非 0 不得发布。
+- 确需保留的测试夹具（如密钥格式反例、占位路径示例）须在检查脚本的豁免规则中写明理由，不得整文件跳过。
+- 私有仓库内部提交不适用本规则；纯规则文本类检查由脚本承担，不依赖人工记忆。

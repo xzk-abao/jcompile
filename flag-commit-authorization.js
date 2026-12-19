@@ -2,11 +2,13 @@
 /**
  * UserPromptSubmit hook —— 提交授权标记（提交门·授权侧）
  *
- * 规则来源：默认规则包 INS-0002（提交门：commit/push 需用户明确授权）。
+ * 规则来源：用户 2026-11-18 明确（全局 CLAUDE.md「提交门」）：commit/push 只在用户
+ * 明说"提交/push"后执行；硬约束用 Hook 机械强制，不靠自然语言提醒。
  *
- * 原理：用户消息命中"提交/commit/push"字样 → 写授权 token（绑定 session_id 和
- * cwd 对应的 project_key，TTL 10 分钟）。配套 check-commit-gate.js（PreToolUse）
- * 仅在同会话、同项目且授权有效时放行。本 hook 任何异常都静默放行，绝不阻塞提问。
+ * 原理：只把明确的操作指令记成授权 token（绑定 session_id、cwd 对应的 project_key、
+ * 动作 commit/push，TTL 10 分钟）。否定、询问、条件、描述性提及与代码引用都不算授权。
+ * 配套 check-commit-gate.js（PreToolUse）仅在同会话、同项目、同动作且授权有效时放行。
+ * 本 hook 任何异常都静默放行，绝不阻塞提问。
  */
 
 const fs = require('fs');
@@ -20,6 +22,68 @@ const { STATE_DIR } = require('./lib/state-dir');
 const TOKEN_PATH = path.join(STATE_DIR, 'commit-gate-token.json');
 const TTL_MS = 10 * 60 * 1000;
 
+// 代码块/行内代码/引号里的字样是“提到”某个命令，不是对助手下的指令。
+function stripQuoted(text) {
+  return String(text)
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/"(?:[^"\\]|\\.)*"/g, ' ')
+    .replace(/“[^”]*”/g, ' ')
+    .replace(/「[^」]*」/g, ' ')
+    .replace(/『[^』]*』/g, ' ');
+}
+
+const ACTION_RES = [
+  ['commit', /提交|\bcommits?\b/gi],
+  ['push', /\bpush(?:es|ed)?\b|推送/gi],
+];
+
+// 句首明确指令词：允许“帮我检查并提交”这类前缀，不允许以描述/条件开头的句子。
+const DIRECTIVE_HEAD = /^(?:嗯|好|好的|行|可以|好吧|那|那就|现在|马上|直接|请|麻烦|帮我|帮忙|你|记得|顺便|然后|给我|把|将|去|就|只|允许|同意|确认|我同意|我确认|我允许|我可以|我能|我要|please|ok|okay|yes|sure|go ahead and|you can|let's|just)/i;
+// 同一句里先授权一个动作再连接下一个动作（如“提交并推送”）。
+const LINKED_ACTION = /^(?:提交|commit|推送|push)\s*(?:并|和|然后|再|及|、|and)?\s*$/i;
+
+const QUESTION_RE = /[?？]|(?:吗|么|是否|能不能|要不要|该不该|何时|什么时候|提交没有|push\s*没有|了吗|should\s+i|shall\s+i|can\s+i|could\s+i)/i;
+const NEGATION_TAIL_RE = /(?:不|别|勿|没|未|无需|不用|不要|禁止|暂不|先不|免|don'?t|doesn'?t|do\s+not|never|no|without|not)[^，,。；;]{0,6}$/i;
+const CONDITIONAL_PREFIX_RE = /(?:如果|若|假如|假设|只要|除非|等|待)[^，,。；;]{0,20}$/i;
+const GATED_PREFIX_RE = /(?:检查|测试|验证|确认|没问题|无误|通过|审核|review)[^，,。；;]{0,20}(?:再|就|才|然后|之后|后)[^，,。；;]{0,6}$/i;
+const DESCRIPTIVE_SUFFIX_RE = /(?:前|后|之前|之后|的时候|时|流程|步骤|按钮|命令|规范|文档|方式|方法|说明|怎么|如何)/i;
+const DESCRIPTIVE_EN_SUFFIX_RE = /\b(?:before|after|when|how|why|what|means|button|command|flow)\b/i;
+
+function actionAuthorized(clause, match) {
+  const idx = match.index;
+  const pre = clause.slice(0, idx);
+  const post = clause.slice(idx);
+
+  if (QUESTION_RE.test(clause)) return false;
+  if (NEGATION_TAIL_RE.test(pre.slice(-12))) return false;
+  if (CONDITIONAL_PREFIX_RE.test(pre)) return false;
+  if (GATED_PREFIX_RE.test(pre)) return false;
+  if (DESCRIPTIVE_SUFFIX_RE.test(post.slice(0, 12))) return false;
+  if (DESCRIPTIVE_EN_SUFFIX_RE.test(post.slice(0, 24))) return false;
+
+  const head = pre.replace(/^\s*(?:\d+[.、)]|[-*•])\s*/, '').trim();
+  if (head && !DIRECTIVE_HEAD.test(head) && !LINKED_ACTION.test(head) && !/^先\s*$/.test(head)) return false;
+  return true;
+}
+
+function authorizedActions(prompt) {
+  const cleaned = stripQuoted(prompt);
+  const actions = new Set();
+  for (const raw of cleaned.split(/[，,。；;\n]+/)) {
+    const clause = raw.trim();
+    if (!clause) continue;
+    for (const [action, re] of ACTION_RES) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(clause))) {
+        if (actionAuthorized(clause, m)) actions.add(action);
+      }
+    }
+  }
+  return [...actions];
+}
+
 function evaluate(input) {
   try {
     const prompt = cleanPrompt(String((input && input.prompt) || ''));
@@ -27,14 +91,10 @@ function evaluate(input) {
     if (!prompt || isSystemEchoPrompt(prompt)) return null;
     // 子会话下 UserPromptSubmit 可能不带 session_id，退回环境变量；否则授权永远写不出来
     const sessionId = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || '');
-    if (!prompt || !sessionId) return null;
+    if (!sessionId) return null;
 
-    // 授权关键词：明确说出"提交/commit/push"（提问/陈述也算——token 只影响
-    // 模型 git commit 是否被拦，误写无害；真正防的是"用户没说过就自己 commit"）
-    const lower = prompt.toLowerCase();
-    const authorized =
-      /提交/.test(prompt) || /\bcommits?\b/.test(lower) || /\bpush(es|ed)?\b/.test(lower);
-    if (!authorized) return null;
+    const actions = authorizedActions(prompt);
+    if (!actions.length) return null;
 
     const currentKey = projectKey(input.cwd || process.cwd());
     if (!currentKey) return null;
@@ -58,8 +118,8 @@ function evaluate(input) {
       const t = store[sid];
       if (!t || typeof t.created_at !== 'number' || now - t.created_at > TTL_MS) delete store[sid];
     }
-    // 按 session 分键，每个会话只保留最近一次授权的项目
-    store[sessionId] = { created_at: now, project_key: currentKey, prompt_excerpt: prompt.slice(0, 120) };
+    // 按 session 分键，每个会话只保留最近一次授权的项目与动作
+    store[sessionId] = { created_at: now, project_key: currentKey, actions, prompt_excerpt: prompt.slice(0, 120) };
     fs.mkdirSync(STATE_DIR, { recursive: true });
     fs.writeFileSync(TOKEN_PATH, JSON.stringify(store, null, 2));
   } catch {
@@ -68,7 +128,7 @@ function evaluate(input) {
   return null;
 }
 
-module.exports = { evaluate };
+module.exports = { evaluate, authorizedActions };
 
 if (require.main === module) {
   let raw = '';

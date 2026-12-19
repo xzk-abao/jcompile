@@ -65,23 +65,13 @@ const FP_LABELS_PATH = process.env.JCOMPILE_FP_LABELS
 const FP_SUSPECTED_PATH = process.env.JCOMPILE_FP_SUSPECTED
   ? path.resolve(process.env.JCOMPILE_FP_SUSPECTED)
   : path.join(STATE_DIR, 'fp-suspected.jsonl');
+const FP_CORRECT_PATH = process.env.JCOMPILE_FP_CORRECT
+  ? path.resolve(process.env.JCOMPILE_FP_CORRECT)
+  : path.join(STATE_DIR, 'fp-correct.jsonl');
 const RECEIPTS_PATH = path.join(STATE_DIR, 'mistake-receipts.jsonl');
 const FP_WARN_RATE = 0.3;
 
-const SCHEMA_ENUMS = {
-  scope: ['global', 'project', 'machine'],
-  class: ['mechanical', 'truth', 'semantic', 'governance'],
-  carrier: ['rule', 'hook', 'hook+skill', 'skill', 'hook+rule'],
-  severity: ['critical', 'high', 'medium', 'low'],
-  status: ['draft', 'active', 'challenged', 'dormant', 'retired'],
-  agents: ['claude', 'codex', 'dsh'],
-  events: [
-    'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit',
-    'Stop', 'StopFailure', 'SessionStart', 'SessionEnd', 'SubagentStart', 'SubagentStop',
-    'Notification', 'PreCompact', 'PostCompact', 'PermissionRequest', 'TeammateIdle',
-    'Elicitation', 'ElicitationResult', 'PostToolBatch',
-  ],
-};
+const { SCHEMA_ENUMS, SCHEMA_NOTE, GROUPS, checkRegistryNote, checkGroups } = require('./registry-schema.js');
 
 function repoRoot() {
   return process.env.JCOMPILE_REPO ? path.resolve(process.env.JCOMPILE_REPO) : DEFAULT_HOOKS_REPO;
@@ -782,21 +772,28 @@ function parseCodexHookStates(txt) {
   return states;
 }
 
-function codexTrustWarnings(hooksDoc) {
-  const warns = [];
-  let txt = '';
-  try { txt = fs.readFileSync(CODEX_CONFIG, 'utf8'); } catch { /* 无配置按未信任提示 */ }
+// 返回信任分级与问题清单：配置成功不等于宿主会执行，未信任/禁用/hash 变动都不得报生效
+function codexTrustStatus(hooksDoc, options = {}) {
+  const issues = [];
+  const hooksFile = options.hooksFile || CODEX_HOOKS;
+  let txt = options.configText;
+  if (txt === undefined) {
+    try { txt = fs.readFileSync(options.configFile || CODEX_CONFIG, 'utf8'); } catch { /* 无配置按未信任处理 */ txt = ''; }
+  }
+  const hooks = (hooksDoc && hooksDoc.hooks) || {};
+  const hasHooks = Object.values(hooks).some((groups) => Array.isArray(groups) && groups.length);
+  if (!hasHooks) return { status: 'not-wired', issues };
   if (!/^\[hooks\.state/m.test(txt)) {
-    warns.push('Codex hooks.json 已接线但未找到 [hooks.state] 信任记录，未信任的钩子不会执行');
-    return warns;
+    issues.push('Codex hooks.json 已接线但未找到 [hooks.state] 信任记录，未信任的钩子不会执行');
+    return { status: 'untrusted', issues };
   }
   const states = parseCodexHookStates(txt);
-  const base = path.resolve(CODEX_HOOKS);
+  const base = path.resolve(hooksFile);
   const missing = [];
   const modified = [];
   const untrusted = [];
   let off = 0;
-  for (const [eventName, groups] of Object.entries((hooksDoc && hooksDoc.hooks) || {})) {
+  for (const [eventName, groups] of Object.entries(hooks)) {
     const label = CODEX_EVENT_LABELS[eventName];
     if (!label || !Array.isArray(groups)) continue;
     groups.forEach((group, gi) => {
@@ -815,11 +812,16 @@ function codexTrustWarnings(hooksDoc) {
     });
   }
   const sample = (list) => (list.length ? `（如 ${list[0]}）` : '');
-  if (missing.length) warns.push(`Codex config.toml 有 ${missing.length} 个钩子无 hooks.state 信任记录，未信任的钩子不会执行${sample(missing)}`);
-  if (untrusted.length) warns.push(`Codex config.toml 有 ${untrusted.length} 个钩子缺 trusted_hash，未信任的钩子不会执行${sample(untrusted)}`);
-  if (modified.length) warns.push(`Codex config.toml 有 ${modified.length} 个钩子的 trusted_hash 与当前 hooks.json 不一致（已修改未重新信任，不会执行）${sample(modified)}`);
-  if (off) warns.push(`Codex config.toml 有 ${off} 个 hooks.state 未启用（enabled=false），相关钩子不会执行`);
-  return warns;
+  if (missing.length) issues.push(`Codex config.toml 有 ${missing.length} 个钩子无 hooks.state 信任记录，未信任的钩子不会执行${sample(missing)}`);
+  if (untrusted.length) issues.push(`Codex config.toml 有 ${untrusted.length} 个钩子缺 trusted_hash，未信任的钩子不会执行${sample(untrusted)}`);
+  if (modified.length) issues.push(`Codex config.toml 有 ${modified.length} 个钩子的 trusted_hash 与当前 hooks.json 不一致（已修改未重新信任，不会执行）${sample(modified)}`);
+  if (off) issues.push(`Codex config.toml 有 ${off} 个 hooks.state 未启用（enabled=false），相关钩子不会执行`);
+  const status = off ? 'disabled' : modified.length ? 'modified' : (missing.length || untrusted.length) ? 'untrusted' : 'trusted';
+  return { status, issues };
+}
+
+function codexTrustWarnings(hooksDoc) {
+  return codexTrustStatus(hooksDoc).issues;
 }
 
 function doctorTargets(args) {
@@ -874,8 +876,8 @@ function readJsonl(p) {
   }
 }
 
-// 误报标注只能证明"这条拦错了"，未标注不等于正确拦截；没有"确认正确"的反馈入口，
-// 所以只报告用户明确标注的误报占全部拦截的比例（真实误报率的下限），不输出"已裁定误报率"
+// 误报/正确拦截标注都只覆盖被标注的事件，未标注不等于正确拦截；
+// 误报率只报用户明确误报占全部拦截的下限，同时给出正确/疑似/未裁定与安全/流程分类统计
 function blockStats(days) {
   const cutoff = Date.now() - days * 86400000;
   const events = readJsonl(BLOCK_EVENTS_PATH)
@@ -883,29 +885,48 @@ function blockStats(days) {
   const labels = new Set(readJsonl(FP_LABELS_PATH).map((l) => l && l.eventId));
   // 模型标注的疑似误报单独统计，等用户确认后进 fp-labels 才计入误报率
   const suspected = new Set(readJsonl(FP_SUSPECTED_PATH).map((l) => l && l.eventId));
+  const corrects = new Set(readJsonl(FP_CORRECT_PATH).map((l) => l && l.eventId));
   const byRule = new Map();
+  const byCategory = {
+    security: { total: 0, correct: 0, fp: 0, suspected: 0 },
+    flow: { total: 0, correct: 0, fp: 0, suspected: 0 },
+  };
   let fp = 0;
+  let correct = 0;
   let suspectedCount = 0;
   for (const e of events) {
     const key = e.rule || '(未标)';
-    const row = byRule.get(key) || { rule: key, n: 0, fp: 0 };
+    const row = byRule.get(key) || { rule: key, n: 0, correct: 0, fp: 0, suspected: 0 };
     row.n += 1;
+    const cat = e.event === 'PreToolUse' ? byCategory.security : byCategory.flow;
+    cat.total += 1;
     if (labels.has(e.id)) {
       row.fp += 1;
       fp += 1;
+      cat.fp += 1;
+    } else if (corrects.has(e.id)) {
+      row.correct += 1;
+      correct += 1;
+      cat.correct += 1;
     } else if (suspected.has(e.id)) {
+      row.suspected += 1;
       suspectedCount += 1;
+      cat.suspected += 1;
     }
     byRule.set(key, row);
   }
+  for (const c of Object.values(byCategory)) c.unjudged = c.total - c.correct - c.fp - c.suspected;
   const top = [...byRule.values()].sort((a, b) => b.n - a.n).slice(0, 3);
   const total = events.length;
   return {
     total,
+    correct,
     fp,
     suspected: suspectedCount,
+    unjudged: total - fp - correct - suspectedCount,
     labeledShare: total ? fp / total : null,
     suspectedShare: total ? suspectedCount / total : null,
+    byCategory,
     top,
   };
 }
@@ -1104,6 +1125,9 @@ function cmdDoctor(args = []) {
   const { claude: settings, codex: codexSettings } = checkHookWiring(notes, warns, errors, manifest, selected);
   const seen = new Set();
   let ruleOnlyHigh = 0;
+  const noteIssue = checkRegistryNote(reg);
+  if (noteIssue) warns.push(noteIssue);
+  for (const e of checkGroups(reg)) errors.push(e);
 
   for (const inst of reg.institutions) {
     const id = inst.id || '(缺 id)';
@@ -1134,11 +1158,11 @@ function cmdDoctor(args = []) {
         }
         const scriptPath = wireScriptPath(inst, w, hooksRepo);
         if (!fs.existsSync(scriptPath)) errors.push(`${id}: 脚本不存在 ${scriptPath}`);
-        if (settings.hooks && !settingsHas(settings, w.event, scriptPath, w.matcher)) {
+        if (settings && settings.hooks && !settingsHas(settings, w.event, scriptPath, w.matcher)) {
           errors.push(`${id}: settings.json 未接线 ${w.event} ← ${scriptPath}`);
         }
         if (Array.isArray(inst.agents) && inst.agents.includes('codex')
-          && codexSettings.hooks && !settingsHas(codexSettings, w.event, scriptPath, w.codex_matcher, true)) {
+          && codexSettings && codexSettings.hooks && !settingsHas(codexSettings, w.event, scriptPath, w.codex_matcher, true)) {
           errors.push(`${id}: Codex hooks.json 未接线 ${w.event} ← ${scriptPath}`);
         }
       }
@@ -1215,22 +1239,23 @@ function cmdDoctor(args = []) {
   const pct = (x) => `${Math.round(x * 100)}%`;
   if (!stats.total) {
     console.log('拦截统计（近 30 天）：无拦截事件');
-  } else if (!stats.fp) {
-    console.log(
-      `拦截统计（近 30 天）：${stats.total} 次；尚无用户误报标注` +
-      (stats.suspected ? `；Agent 标注疑似误报 ${stats.suspected} 次（待用户确认，不计入误报率）` : '') +
-      '（未标注不代表正确拦截）',
-    );
   } else {
+    const sec = stats.byCategory.security;
+    const flow = stats.byCategory.flow;
     console.log(
-      `拦截统计（近 30 天）：${stats.total} 次；用户明确标注误报 ${stats.fp} 次（占全部拦截 ${pct(stats.labeledShare)}，是误报率下限，未标注不代表正确拦截）` +
-      (stats.suspected ? `；另有 Agent 标注疑似误报 ${stats.suspected} 次（待用户确认）` : '') +
-      '；无确认正确拦截的反馈样本，暂无足够反馈计算已裁定误报率',
+      `拦截统计（近 30 天）：${stats.total} 次；确认正确拦截 ${stats.correct} 次；用户明确标注误报 ${stats.fp} 次` +
+      `（占全部拦截 ${pct(stats.labeledShare)}，是误报率下限，未标注不代表正确拦截）` +
+      (stats.suspected ? `；Agent 标注疑似误报 ${stats.suspected} 次（待用户确认，不计入误报率）` : '') +
+      `；未裁定 ${stats.unjudged} 次`,
+    );
+    console.log(
+      `  · 分类：安全拦截（PreToolUse）${sec.total} 次（正确 ${sec.correct} / 误报 ${sec.fp} / 疑似 ${sec.suspected} / 未裁定 ${sec.unjudged}）；` +
+      `流程校验（Stop/UserPromptSubmit）${flow.total} 次（正确 ${flow.correct} / 误报 ${flow.fp} / 疑似 ${flow.suspected} / 未裁定 ${flow.unjudged}）`,
     );
     if (stats.top.length) {
-      console.log('  · ' + stats.top.map((x) => `${x.rule} ${x.n} 次${x.fp ? `（误报 ${x.fp}）` : ''}`).join('；'));
+      console.log('  · ' + stats.top.map((x) => `${x.rule} ${x.n} 次${x.correct ? `（正确 ${x.correct}）` : ''}${x.fp ? `（误报 ${x.fp}）` : ''}${x.suspected ? `（疑似 ${x.suspected}）` : ''}`).join('；'));
     }
-    if (stats.labeledShare >= FP_WARN_RATE) {
+    if (stats.fp && stats.labeledShare >= FP_WARN_RATE) {
       warns.push(`近 30 天用户明确标注误报占全部拦截 ${pct(stats.labeledShare)}（${stats.fp} / ${stats.total}，≥ ${Math.round(FP_WARN_RATE * 100)}%），先修规则措辞再新增制度`);
     }
   }
@@ -1239,8 +1264,17 @@ function cmdDoctor(args = []) {
   }
 
   // 测试新鲜度：只认全量回归记录，且要覆盖当前所有应测制度并匹配内容指纹
+  // 配置已写入/接线已核对只说明磁盘状态；宿主信任不通过时钩子不会执行，不能只报 WARN
   if (codexSettings && Object.keys(codexSettings.hooks || {}).length) {
-    for (const w of codexTrustWarnings(codexSettings)) warns.push(w);
+    const trust = codexTrustStatus(codexSettings);
+    const wiring = codexSettings.status === 'PASS' ? '接线已核对' : '接线未通过';
+    if (trust.status === 'trusted') {
+      notes.push(`Codex 生效状态：配置已写入 → ${wiring} → 宿主信任 已信任 → 事件实际触发 未实测`);
+    } else {
+      for (const w of trust.issues) errors.push(w);
+      const label = { untrusted: '未信任', disabled: '已禁用', modified: '配置变动未重新信任' }[trust.status] || trust.status;
+      notes.push(`Codex 生效状态：配置已写入 → ${wiring} → 宿主信任 ${label} → 事件实际触发 未实测（钩子不会执行）`);
+    }
   }
 
   if (fs.existsSync(LAST_TEST_PATH)) {
@@ -1297,11 +1331,29 @@ function ledgerTable(list) {
   return rows.join('\n');
 }
 
+function cmdSchema(args = []) {
+  if (!args.includes('--write')) {
+    console.log(SCHEMA_NOTE);
+    return;
+  }
+  const reg = loadRegistry();
+  reg.note = SCHEMA_NOTE;
+  saveRegistry(reg);
+  console.log(`已更新 ${path.basename(REGISTRY_PATH)} 的 note（由 compiler/registry-schema.js 生成）`);
+}
+
 function cmdLedger(args) {
   const reg = loadRegistry();
   // truth 类是一次踩坑的教训记录，不是可接线的制度：两者生命周期不同，分表列
   const insts = reg.institutions.filter((i) => i.class !== 'truth');
   const lessons = reg.institutions.filter((i) => i.class === 'truth');
+  const groupSection = Object.entries(GROUPS).map(([key, g]) => {
+    const members = g.ids.map((id) => {
+      const inst = reg.institutions.find((i) => i.id === id);
+      return inst ? `${id} ${inst.name}` : `${id}（缺失）`;
+    });
+    return `- **${g.title}**（${key}）：${members.join('；')}`;
+  });
   const md = [
     '# 制度台账',
     '',
@@ -1311,6 +1363,10 @@ function cmdLedger(args) {
     '## 制度（有载体或需纪律执行，进回归）',
     '',
     ledgerTable(insts),
+    '',
+    '## 合并组（只合并维护入口与上下文展示，成员保留原 ID 追溯）',
+    '',
+    ...groupSection,
     '',
     '## 行为教训（一次踩坑的记录，用于提醒，不做接线预期）',
     '',
@@ -1585,6 +1641,7 @@ function printHelp() {
     '',
     '用法：',
     '  node jcompile.js ledger [--write]   台账视图；--write 生成 LEDGER.md',
+    '  node jcompile.js schema [--write]   打印 schema 字段说明；--write 刷新 registry.json 的 note',
     '  node jcompile.js test [ID]          跑 fixtures 回归；不传 ID 跑全部 active + challenged 制度',
     '  node jcompile.js doctor [--targets claude,codex,dsh]  对账 registry ↔ hook 文件 ↔ 接线 ↔ fixtures（--targets 只查指定端，默认三端）',
     '  node jcompile.js stats [--days 30] [--stale-days 90]  每制度拦截数/最近触发/TTL 候选退役',
@@ -1625,6 +1682,7 @@ if (require.main === module) {
     else if (cmd === 'doctor') cmdDoctor(rest);
     else if (cmd === 'stats') cmdStats(rest);
     else if (cmd === 'ledger') cmdLedger(rest);
+    else if (cmd === 'schema') cmdSchema(rest);
     else if (cmd === 'mistake') cmdMistake(rest);
     else if (cmd === 'pending') cmdPending(rest);
     else if (cmd === 'status') cmdStatus(rest);
@@ -1638,4 +1696,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { parseExceptions, institutionStats, trendStats, recordMatchesPlatform };
+module.exports = { parseExceptions, institutionStats, trendStats, recordMatchesPlatform, codexTrustStatus, codexHookHash, codexHandlerTable, schemaCheck, SCHEMA_ENUMS, SCHEMA_NOTE, GROUPS };

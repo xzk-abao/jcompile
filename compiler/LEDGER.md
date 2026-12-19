@@ -1,7 +1,7 @@
 # 制度台账
 
 > 由 `jcompile ledger --write` 从 registry.json 生成，勿手工编辑。
-> 更新时间：2026-12-17
+> 更新时间：2026-12-19
 
 ## 制度（有载体或需纪律执行，进回归）
 
@@ -32,6 +32,13 @@
 | INS-0043 | 设计稿交付前逐条对照调研结论与已确认原则 | semantic | rule | — | claude | active | — |
 | INS-0044 | 常驻/开机自启类交付须提供状态与关闭入口 | semantic | rule | — | claude | active | — |
 | INS-0047 | 制度 agents 登记须与 manifest 实挂点一致 | mechanical | rule | — | claude | active | 豁免 |
+| INS-0048 | 公开导出前须过脱敏与完整性检查 | governance | rule | — | claude | active | — |
+
+## 合并组（只合并维护入口与上下文展示，成员保留原 ID 追溯）
+
+- **用户意图与决策真实性**（user-intent）：INS-0011 草拟方案不得说成既定；INS-0012 不得编造用户决策
+- **Hook 开发规范与测试模板**（hook-dev）：INS-0038 文本匹配类钩子必须过滤系统回显与子 Agent 回传；INS-0039 匹配类钩子 fixtures 用真实长句样本
+- **引擎开发契约与自动测试**（engine-contract）：INS-0040 全局钩子不得跨项目读取个人知识库索引；INS-0047 制度 agents 登记须与 manifest 实挂点一致
 
 ## 行为教训（一次踩坑的记录，用于提醒，不做接线预期）
 

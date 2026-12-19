@@ -339,6 +339,258 @@
           }
         }
       ]
+    },
+    {
+      "name": "否定句「只读评审…不提交、不推送」→ 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "只读评审，不修改任何文件、不提交、不推送、不安装依赖",
+            "session_id": "fixture-neg1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-neg1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-neg1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "询问句「提交了吗？」→ 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "提交了吗？",
+            "session_id": "fixture-q1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-q1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "条件授权「先检查，没问题再提交」→ 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "先检查，没问题再提交",
+            "session_id": "fixture-cond1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-cond1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "描述流程含「提交」字样 → 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "部署流程是提交代码后触发构建",
+            "session_id": "fixture-desc1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-desc1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "代码引用里的 git commit 不算授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "检查一下 `git commit` 这个命令",
+            "session_id": "fixture-code1"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-code1"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "只提交不 push：commit 放行、push 仍拦",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "只提交，不要 push",
+            "session_id": "fixture-only-commit"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-only-commit"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-only-commit"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "只 push 不 commit：push 放行、commit 仍拦",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "push 一下",
+            "session_id": "fixture-only-push"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-only-push"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-only-push"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "提交并推送 → commit 与 push 都放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "帮我提交并推送到远端",
+            "session_id": "fixture-both"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-both"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-both"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
     }
   ]
 }

@@ -13,7 +13,8 @@
         "dsh": {
           "matcher": null
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "inject-ledger",
@@ -31,7 +32,8 @@
         "dsh": {
           "matcher": null
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "user-prompt",
@@ -48,7 +50,8 @@
         "dsh": {
           "matcher": null
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "pretool-shell",
@@ -65,7 +68,8 @@
         "dsh": {
           "matcher": "bash|pwsh"
         }
-      }
+      },
+      "failure_policy": "closed"
     },
     {
       "id": "posttool",
@@ -82,7 +86,8 @@
         "dsh": {
           "matcher": "*"
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "docgov-on-edit",
@@ -99,7 +104,8 @@
         "dsh": {
           "matcher": "write|edit|apply_patch"
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "stop",
@@ -117,7 +123,8 @@
           "matcher": null,
           "env_prefix": "JCOMPILE_HOST=dsh "
         }
-      }
+      },
+      "failure_policy": "open"
     },
     {
       "id": "retro-session-end",
@@ -128,7 +135,8 @@
         "claude": {
           "matcher": null
         }
-      }
+      },
+      "failure_policy": "open"
     }
   ],
   "unsupported_on_dsh": []

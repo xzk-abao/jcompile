@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated": "2026-12-17",
-  "note": "制度台账：每条制度一个 id。carrier 取值 permission|test|hook|rule|skill|checklist；status 取值 active|challenged|dormant|retired。agents 取值 claude|codex，doctor 按此核对对应 hooks 配置。hook 类必须带 fixtures（至少 1 正例 + 1 反例），否则 doctor 报错。",
+  "updated": "2026-12-19",
+  "note": "制度台账：每条制度一个 id。字段说明由 compiler/registry-schema.js 生成：scope 取值 global|project|machine；class 取值 mechanical|truth|semantic|governance；carrier 取值 rule|hook|hook+skill|skill|hook+rule（hook 类必须带 fixtures，至少 1 正例 + 1 反例，否则 doctor 报错）；severity 取值 critical|high|medium|low；status 取值 draft|active|challenged|dormant|retired；agents 取值 claude|codex|dsh，doctor 按此核对对应 hooks 配置；group 可选，取值 user-intent|hook-dev|engine-contract（合并组只合并维护入口与展示，成员保留原 ID）。",
   "institutions": [
     {
       "id": "INS-0001",
@@ -49,7 +49,7 @@
       "source": "../rules/ai-workflow.md#INS-0002",
       "since": "2026-11-18",
       "trigger": "Bash/PowerShell 命令命中 git commit 或 git push",
-      "action": "无同 session、10 分钟内授权 token 时 deny",
+      "action": "无同 session、10 分钟内、同动作授权 token 时 deny",
       "wire": [
         {
           "event": "UserPromptSubmit",
@@ -64,9 +64,10 @@
         }
       ],
       "exceptions": [
-        "用户消息明说提交/commit/push",
+        "用户消息明确指令提交或推送（按 commit / push 分别授权）",
         "用户用 ! 自行执行",
-        "token TTL 10 分钟且绑定 session"
+        "token TTL 10 分钟且绑定 session",
+        "用户本轮明确点名目标与动作的对外不可逆发布"
       ],
       "fixtures": "fixtures/INS-0002.json",
       "status": "active",
@@ -189,7 +190,7 @@
       "severity": "high",
       "source": "../rules/ai-workflow.md#INS-0008",
       "trigger": "修改实现或声明修复完成",
-      "action": "回复含完成类声明但本轮无测试/构建/git 证据且无“未运行”说明时，Stop 拦截",
+      "action": "回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无“未运行 + 原因”说明时，Stop 拦截；失败、超时、未知结果与仅 git status 不算证据",
       "status": "active",
       "compile_candidate": false,
       "exceptions": [
@@ -262,7 +263,8 @@
       "exceptions": [
         "用户显式确认升格"
       ],
-      "since": "2026-12-07"
+      "since": "2026-12-07",
+      "group": "user-intent"
     },
     {
       "id": "INS-0012",
@@ -278,7 +280,8 @@
       "exceptions": [],
       "fixture_exempt": "pure governance rule：不得编造用户决策无固定 hook 载体，正/反例用 jcompile fixtures 回归",
       "fixtures": "fixtures/INS-0012.json",
-      "since": "2026-11-26"
+      "since": "2026-11-26",
+      "group": "user-intent"
     },
     {
       "id": "INS-0013",
@@ -503,8 +506,8 @@
       "severity": "high",
       "source": "../rules/ai-workflow.md#INS-0035",
       "since": "2026-12-14",
-      "trigger": "用户明确说这是误报/误判了/误伤了/这次不算时",
-      "action": "把本会话最近 30 分钟未标注拦截写入 fp-labels.jsonl；模型可用 --suspected-last 把误拦记为疑似误报（待用户确认、不计入误报率）；doctor 只报用户明确标注的误报数及占全部拦截比例（误报率下限，未标注不代表正确拦截；无标注时显示尚无用户误报标注）；目前没有确认正确拦截的反馈入口，不输出已裁定误报率（有标注时注明暂无足够反馈计算已裁定误报率），疑似误报单独统计",
+      "trigger": "用户明确说这是误报/误判了/误伤了/这次不算时，或明确说这次拦对了/确实该拦/这次不是误报时",
+      "action": "明确误报写入 fp-labels.jsonl，明确拦对了写入 fp-correct.jsonl（两者互斥，已标注不再重复记录；模型可用 --suspected-last 把误拦记为疑似误报，待用户确认且用户确认拦对了可覆盖疑似）；doctor 按 确认正确/用户明确误报/疑似/未裁定 四类统计，并分列安全拦截（PreToolUse）与流程校验（Stop/UserPromptSubmit）；误报率只报用户明确误报占全部拦截的下限，不输出已裁定误报率，未标注不代表正确拦截",
       "wire": [
         {
           "event": "UserPromptSubmit",
@@ -554,7 +557,8 @@
       "exceptions": [],
       "fixtures": null,
       "status": "active",
-      "compile_candidate": false
+      "compile_candidate": false,
+      "group": "hook-dev"
     },
     {
       "id": "INS-0039",
@@ -571,7 +575,8 @@
       "exceptions": [],
       "fixtures": null,
       "status": "active",
-      "compile_candidate": false
+      "compile_candidate": false,
+      "group": "hook-dev"
     },
     {
       "id": "INS-0040",
@@ -588,7 +593,8 @@
       "exceptions": [],
       "fixtures": null,
       "status": "active",
-      "compile_candidate": false
+      "compile_candidate": false,
+      "group": "engine-contract"
     },
     {
       "id": "INS-0041",
@@ -678,6 +684,27 @@
       ],
       "fixtures": null,
       "fixture_exempt": "登记一致性由 hooks-doctor 三端对账与 jcompile doctor 机械核验，无独立 hook 触发路径",
+      "status": "active",
+      "compile_candidate": false,
+      "group": "engine-contract"
+    },
+    {
+      "id": "INS-0048",
+      "name": "公开导出前须过脱敏与完整性检查",
+      "scope": "global",
+      "class": "governance",
+      "carrier": "rule",
+      "severity": "high",
+      "source": "../rules/ai-workflow.md#INS-0048",
+      "since": "2026-12-18",
+      "trigger": "准备公开仓库或对外分发导出物前",
+      "action": "运行 scripts/check-public-export.js 做脱敏与完整性检查；退出码非 0 不得发布",
+      "wire": [],
+      "exceptions": [
+        "私有仓库内部提交",
+        "豁免规则中写明理由的测试夹具"
+      ],
+      "fixtures": null,
       "status": "active",
       "compile_candidate": false
     }
