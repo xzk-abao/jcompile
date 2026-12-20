@@ -21,7 +21,7 @@ const fs = require('fs');
 const { logBlock } = require('./lib/block-log');
 
 const PS_RE = /(?:^|[\s;&|(])(?:powershell|pwsh)(?:\.exe)?(?=$|[\s;)|&])/i;
-const { SHELL_TOOL } = require('./lib/shell-tool');
+const { SHELL_TOOL, shellCommand } = require('./lib/shell-tool');
 
 function scanQuoting(cmd) {
   const hits = [];
@@ -90,7 +90,7 @@ function evaluate(input) {
     // Codex 的 shell 工具名不一定是 Bash；只按“有 command 的 shell 类工具”判断
     const toolName = String((input && input.tool_name) || '');
     if (toolName && !SHELL_TOOL.test(toolName)) return null;
-    command = String((input && input.tool_input && input.tool_input.command) || '');
+    command = shellCommand(input);
     if (!command) return null;
     sessionId = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || 'default');
   } catch { return null; }

@@ -60,7 +60,7 @@
       "timeout": 10,
       "targets": {
         "claude": {
-          "matcher": "Bash|PowerShell"
+          "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|apply_patch"
         },
         "codex": {
           "matcher": null

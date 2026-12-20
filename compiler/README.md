@@ -27,6 +27,10 @@ node compiler/jcompile.js stats [--days 30] [--stale-days 90]   # 每制度拦�
 ```bash
 node compiler/hooks-doctor.js --target all      # 只跑接线对账（Windows 下；只查 DSH 可用 --target dsh）
 node --test test-hooks-doctor.js                 # 接线检查器 + Stop 分派回归
+node test-turn-evidence.js                       # Stop 证据读取、触发词口径与状态隔离回归
+node test-hook-contracts.js                      # hook 输入/输出协议与 manifest 契约回归
+node test-publish-guards.js                      # 公开导出与敏感边界护栏回归
+node test-state-gc.js                            # 状态清理保护与预览回归
 node test-jcompile-stats.js                      # 拦截统计纯函数回归
 node test-parse-exceptions.js                    # parseExceptions 纯函数回归
 node test-check-powershell-inline.js             # 内联 PowerShell 钩子回归
@@ -176,7 +180,8 @@ node compiler/jcompile.js mistake --text "AI 编造了一个不存在的配置�
 - **只读配置**：`jcompile` / `hooks-doctor` 只读 `settings.json`、`hooks.json`、`config.toml`、`dsh-hooks.json`，不自动改接线（只有 `scripts/install.js` 按用户显式运行写入，且保留已有条目、改前备份）。doctor 按命令中脚本 token 的 realpath 精确比对（同名脚本放在别处不算接线）；wire 带 `matcher` 时核对 Claude settings 的 group matcher；Codex 信任逐事件核对：按 Codex `hook_hash` 算法计算每个 handler 的当前哈希，比对 `config.toml` 的 `[hooks.state]` 对应键的 `trusted_hash` 与 `enabled`，缺记录/缺哈希/不一致/未启用分别报 ERROR 并使 doctor 退出非零；doctor 同时打印 `Codex 生效状态：配置已写入 → 接线已核对 → 宿主信任 … → 事件实际触发 未实测`，安装器只在宿主信任通过后报告安装完成。
 - **测试记录可追溯**：`test` 不传 ID 写全量记录并计算每条制度内容指纹（registry 条目、fixture、hook 脚本与 `lib/`），传 ID 写独立单项记录；doctor 要求存在全量记录、覆盖所有 active/challenged 且有 fixtures 的制度；台账/hook/fixture 变化后旧指纹失效，会提示重跑。
 - **拦截统计口径**：doctor 按 确认正确拦截 / 用户明确误报 / 疑似误报 / 未裁定 四类统计（互斥优先级：误报 > 正确 > 疑似），并分列安全拦截（PreToolUse）与流程校验（Stop/UserPromptSubmit）；误报率只报用户明确误报占全部拦截的比例（真实误报率下限），未标注不代表正确拦截。
-- **故障策略按检查类型区分**：安全拦截类（`pretool-shell-checks.js`：提交门、内联 PowerShell、暂存敏感材料）fail-closed——子检查异常、输入无法解析或 `git diff --cached` 失败时输出 deny 并说明是检查故障，不能当作已受保护放行；提示/采集/回复校验类（SessionStart、UserPromptSubmit、PostToolUse、Stop）仍 fail-open，单个检查异常只跳过自身，不阻塞正常任务。`hooks.manifest.json` 每个入口用 `failure_policy: closed|open` 显式声明，`pretool-shell` 必须为 `closed`。
+- **故障策略按检查类型区分**：安全拦截类（`pretool-shell-checks.js`：提交门、内联 PowerShell、暂存敏感材料）fail-closed——子模块加载失败、子检查异常、输入无法解析或 `git diff --cached` 失败时输出 deny 并说明是检查故障，不能当作已受保护放行；提示/采集/回复校验类（SessionStart、UserPromptSubmit、PostToolUse、Stop）fail-open——子模块加载失败或单项异常写 stderr 并继续执行其余检查；Stop 共享证据读取异常时各单项独立读取并按自身规则判定。`hooks.manifest.json` 每个入口用 `failure_policy: closed|open` 显式声明，`pretool-shell` 必须为 `closed`。
+- **共享证据口径**：Stop 各检查统一读取 `lib/turn-evidence.js`（Claude/Codex transcript 或本机 activity；Codex transcript 解析 function_call_output 退出码与输出正文），成功须有显式退出码/成功标志或非错误 tool_result，查询还须有非空正文；失败、超时、后台启动、未知结果不算；`lib/institution-trigger.js` 统一提醒与核验触发词；状态按项目+会话隔离（含 taskctx），活动只存能力标签与结果分类，普通提问不存原文。
 - **治理类不机械化**：价值观边界只进规则 checklist，不进 hook。
 - **fixtures 同时是误报台账**：发现误报，先加反例让它失败，再修 hook 或加豁免。
 - **Windows DSH 未实跑整链路**：当前只做了配置生成、doctor 静态对账与钩子进程探针；真实 DSH 进程内整条插件链路与干净用户人工验收尚未实测，对外说明必须如实标注。
@@ -186,8 +191,8 @@ node compiler/jcompile.js mistake --text "AI 编造了一个不存在的配置�
 
 每次准备推送/发布公开版前逐项跑完（退出码全为 0 才可发布）：
 
-1. 全量回归：`node compiler/jcompile.js test`（当前 170 个用例）。
-2. 自测脚本：`node --test test-hooks-doctor.js`、`node test-jcompile-stats.js`、`node test-parse-exceptions.js`、`node test-check-powershell-inline.js`、`node test-hooks-fixes.js`、`node test-check-public-export.js`。
+1. 全量回归：`node compiler/jcompile.js test`（当前 184 个用例）。
+2. 自测脚本：`node --test test-hooks-doctor.js`、`node test-turn-evidence.js`、`node test-hook-contracts.js`、`node test-publish-guards.js`、`node test-state-gc.js`、`node test-jcompile-stats.js`、`node test-parse-exceptions.js`、`node test-check-powershell-inline.js`、`node test-hooks-fixes.js`、`node test-check-public-export.js`。
 3. 安装器冒烟（用临时 home，不碰真实用户目录）：
    - `node scripts/install.js --home <临时目录> --codex --dsh` → 临时 home 无 Codex 信任记录，预期 doctor 报 `ERROR Codex ... 信任记录` 且安装器以非零退出并提示“配置已写入并接线核对，但宿主信任未通过，钩子不会执行”，不得显示安装完成；随后在临时 `~/.codex/config.toml` 按 doctor 提示写入 `[hooks.state]` 信任记录再跑 → fixture 全过、doctor 三端 PASS、安装器显示安装完成；
    - `node scripts/install.js --home <临时目录> --no-verify` → 明确提示已跳过自检、接线/宿主信任/实际生效均未核对；
@@ -202,5 +207,5 @@ node compiler/jcompile.js mistake --text "AI 编造了一个不存在的配置�
 ## 环境变量（测试/隔离用）
 
 - `JCOMPILE_REPO` 覆盖 hook 仓库路径；`JCOMPILE_REGISTRY` 覆盖 registry；`JCOMPILE_PENDING` 覆盖待处理队列；`JCOMPILE_FP_LABELS` / `JCOMPILE_FP_SUSPECTED` 覆盖误报/疑似误报文件；`JCOMPILE_LAST_TEST` / `JCOMPILE_LAST_TEST_SINGLE` 覆盖全量/单项测试记录；`JCOMPILE_SETTINGS` / `JCOMPILE_CODEX_HOOKS` / `JCOMPILE_CODEX_CONFIG` / `JCOMPILE_DSH_HOOKS` 覆盖对账用配置路径；`JCOMPILE_TARGETS` 或 `doctor --targets` 限定核对端；`TASK_USAGE_STATE`（优先）/ `JCOMPILE_STATE_DIR` 覆盖状态根目录（含执行回执）。
-- 隔离实写（如验证 `mistake` 落盘）必须用工具真正读取的变量：`JCOMPILE_REGISTRY` 与 `JCOMPILE_STATE_DIR`（必要时加 `JCOMPILE_PENDING` / `JCOMPILE_LAST_TEST`）一起指向临时副本，且传绝对路径；`JCOMPILE_REPO` 只影响 hook 仓库根，不重定向 registry。
+- 隔离实写（如验证 `mistake` 落盘）必须用工具真正读取的变量：`JCOMPILE_REGISTRY` 与 `TASK_USAGE_STATE`、`JCOMPILE_STATE_DIR` 一起指向临时副本（`TASK_USAGE_STATE` 优先，宿主环境可能已带值，只设后者会隔离失效；必要时加 `JCOMPILE_PENDING` / `JCOMPILE_LAST_TEST`），且传绝对路径；`JCOMPILE_REPO` 只影响 hook 仓库根，不重定向 registry。
 - `jcompile status --force` 仅用于显式跳过转正门禁（`retired → active` 或强制恢复）；`retired → active` 必须同时给 `--reason`，会在 history 中留痕。

@@ -13,25 +13,20 @@ const { redact } = require('./lib/redact');
 const { STATE_DIR } = require('./lib/state-dir');
 const { sessionArgOf, quoteArg } = require('./lib/session');
 const { cleanPrompt, isSystemEchoPrompt } = require('./lib/system-echo');
-
-// 触发词按整词算：「登记/标记一下」「进入制度」「推进制度建设」都是正常表述，不作指令；
-// 排除「可进制度/可入制度」这类候选分类标签。
-const HARD_TRIGGER = /((?<![改促推可])进制度|(?<![登标惦])记一下|(?<![登标惦])记一笔|(?<![进可])入制度|把它记下来)/;
+const { HARD_TRIGGER, SOFT_TRIGGER } = require('./lib/institution-trigger');
 const MAX_PROMPT = 4000;
 
-function stateKey(session) {
-  return String(session || 'default').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'default';
-}
+const { scope } = require('./lib/turn-evidence');
+const { randomUUID } = require('node:crypto');
 
-// 每次提问都记录最后一条用户消息：Stop 侧据此判定“本轮”起点，不依赖 transcript 格式
+// 每轮更换标记，避免同毫秒内前一轮活动被复用。只有复盘触发需要脱敏文本。
 function savePrompt(input, prompt) {
   try {
+    const files = scope(input);
+    if (!files) return;
     fs.mkdirSync(STATE_DIR, { recursive: true });
-    const text = redact(cleanPrompt(prompt)).slice(0, MAX_PROMPT);
-    fs.writeFileSync(
-      path.join(STATE_DIR, `prompt-${stateKey(input.session_id || input.turn_id)}.json`),
-      JSON.stringify({ ts: Date.now(), prompt: text }, 'utf8'),
-    );
+    const text = HARD_TRIGGER.test(prompt) || SOFT_TRIGGER.test(prompt) ? redact(prompt).slice(0, MAX_PROMPT) : '';
+    fs.writeFileSync(files.prompt, JSON.stringify({ts: Date.now(), turn: randomUUID(), hostTurn: input.turn_id, prompt: text}), 'utf8');
     const cutoff = Date.now() - 7 * 86400000;
     for (const f of fs.readdirSync(STATE_DIR)) {
       if (!/^(prompt|activity)-/.test(f)) continue;
@@ -46,7 +41,7 @@ function evaluate(input) {
     input = input || {};
     const prompt = cleanPrompt(String(input.prompt || input.user_prompt || ''));
     const systemEcho = isSystemEchoPrompt(prompt) || prompt.length > MAX_PROMPT;
-    if (prompt && !systemEcho) savePrompt(input, prompt);
+    if (prompt && !isSystemEchoPrompt(prompt)) savePrompt(input, systemEcho ? '' : prompt);
     if (systemEcho || !HARD_TRIGGER.test(prompt)) return null;
 
     const sessionArg = sessionArgOf(input.session_id || input.turn_id || '');

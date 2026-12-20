@@ -7,30 +7,36 @@
  * 各子脚本保留独立入口供 fixtures 与手动调用。
  */
 
-const usage = require('./record-task-usage');
-const timeliness = require('./verify-timeliness-claims');
-const institution = require('./verify-institution');
-const completion = require('./verify-completion-claims');
-const docHealth = require('./doc-health-if-present');
-const { lastAssistantMessage } = require('./lib/dsh-last-assistant');
+function optional(name) {
+  try { return require('./' + name); }
+  catch { console.error(`[Stop] 无法加载 ${name}`); return null; }
+}
 
-const checks = [usage, timeliness, institution, completion, docHealth];
+const checks = [
+  optional('record-task-usage'),
+  optional('verify-timeliness-claims'),
+  optional('verify-institution'),
+  optional('verify-completion-claims'),
+  optional('doc-health-if-present'),
+].filter(Boolean);
 
 function evaluateAll(input) {
   // DSH 桥的 Stop payload 不带 transcript / last_assistant_message；从 DSH 会话日志补最后
   // 一条 assistant 文本后，三项回复校验按（Codex 同款）末条回复 + activity 时间线路径执行。
   if (process.env.JCOMPILE_HOST === 'dsh' && !input.last_assistant_message) {
-    const last = lastAssistantMessage(input.session_id || input.turn_id);
+    const last = optional('lib/dsh-last-assistant')?.lastAssistantMessage(input.session_id || input.turn_id);
     if (last) input = Object.assign({}, input, { last_assistant_message: last });
   }
-  const activeChecks = checks;
+  let shared;
+  try { if (!input.stop_hook_active) shared = optional('lib/turn-evidence')?.readTurn(input); }
+  catch { console.error('[Stop] 本轮证据读取异常，单项独立检查'); }
   const reasons = [];
-  for (const mod of activeChecks) {
+  for (const mod of checks) {
     try {
-      const out = mod.evaluate(input);
+      const out = mod.evaluate(input, shared);
       if (out && typeof out === 'object' && out.reason) reasons.push(out.reason);
       else if (typeof out === 'string' && out.trim()) reasons.push(out);
-    } catch { /* 单个检查异常不影响其余检查 */ }
+    } catch { console.error(`[Stop] 检查 ${checks.indexOf(mod)+1} 异常，继续执行其余检查`); }
   }
   return reasons.length ? reasons.join('\n\n') : null;
 }
@@ -44,7 +50,7 @@ if (require.main === module) {
     let reason = null;
     try {
       reason = evaluateAll(JSON.parse(raw || '{}'));
-    } catch { /* 异常静默放行 */ }
+    } catch { console.error('[Stop] 输入或检查异常'); }
     if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }));
     process.exit(0);
   });

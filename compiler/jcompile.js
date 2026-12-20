@@ -306,13 +306,34 @@ function cleanup(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp 清理失败不影响结果 */ }
 }
 
+const HOOK_DEPENDENCIES = {
+  'doc-health-if-present.js': ['docgov-on-edit.js'],
+  'pretool-shell-checks.js': [
+    'check-commit-gate.js',
+    'check-powershell-inline.js',
+    'check-staged-secrets.js',
+    'check-trust-gate.js',
+  ],
+};
+
 function copyHooks(fixture, hooksRepo, dir) {
   const list = Array.isArray(fixture.hooks) ? fixture.hooks : [];
   if (!list.length) throw new Error('fixture 缺少 hooks 数组');
-  for (const h of list) {
-    const src = resolveHook(hooksRepo, h);
+  const copied = new Set();
+  const pending = list.map((h) => path.basename(h));
+  while (pending.length) {
+    const name = pending.shift();
+    if (copied.has(name)) continue;
+    const match = list.find((h) => path.basename(h) === name);
+    const src = match
+      ? resolveHook(hooksRepo, match)
+      : path.join(hooksRepo, name);
     if (!fs.existsSync(src)) throw new Error(`hook 不存在：${src}`);
-    fs.copyFileSync(src, path.join(dir, path.basename(src)));
+    fs.copyFileSync(src, path.join(dir, name));
+    copied.add(name);
+    for (const dep of HOOK_DEPENDENCIES[name] || []) {
+      if (!copied.has(dep)) pending.push(dep);
+    }
   }
   // hook 共用的 lib/（拦截事件日志）一起进沙箱，否则 require 找不到模块
   const libSrc = path.join(hooksRepo, 'lib');
@@ -375,6 +396,26 @@ function childBaseEnv() {
     out[k] = v;
   }
   return out;
+}
+
+function trustSandbox(dir) {
+  const docgov = require(path.join(dir, 'docgov-on-edit.js'));
+  const state = docgov.closureState(dir);
+  if (state.errors.length) throw new Error(`fixture 沙箱闭包无效：${state.errors.join('; ')}`);
+  const store = {
+    schema_version: 1,
+    projects: {
+      [docgov.rootKey(dir)]: {
+        root: docgov.canonicalPath(dir).replace(/\\/g, '/'),
+        approved_at: 'fixture',
+        docgov_version: 'fixture',
+        closure: { scan_dirs: state.scanDirs, files: state.files },
+      },
+    },
+  };
+  const file = path.join(dir, 'trusted-projects.json');
+  fs.writeFileSync(file, JSON.stringify(store, null, 2), 'utf8');
+  return file;
 }
 
 function runHook(dir, hookName, payload, env, timeout) {
@@ -476,6 +517,7 @@ function runCase(fixture, c, hooksRepo) {
     setupGit(dir, Object.assign({}, fixture.git || {}, c.git || {}));
     const payload = preparePayload(c, dir);
     const env = subst(Object.assign({}, fixture.env || {}, c.env || {}), dir);
+    if (fixture.trust || c.trust) env.DOCGOV_TRUST_FILE = trustSandbox(dir);
     const o = outcome(runHook(dir, c.hook, payload, env, c.timeout));
     const errs = checkExpect(c.expect || {}, o);
     return { ok: errs.length === 0, errs, outcome: o };
@@ -496,9 +538,11 @@ function runScenario(fixture, sc, hooksRepo) {
       results.push({ name: sc.name || '(scenario)', ok: false, errs: ['scenario 没有 steps'], outcome: { stdout: '', stderr: '' } });
       return results;
     }
+    const trustFile = (fixture.trust || sc.trust) ? trustSandbox(dir) : null;
     for (const step of steps) {
       const payload = preparePayload(step, dir);
       const env = subst(Object.assign({}, fixture.env || {}, sc.env || {}, step.env || {}), dir);
+      if (trustFile) env.DOCGOV_TRUST_FILE = trustFile;
       const o = outcome(runHook(dir, step.hook, payload, env, step.timeout));
       // 没写 expect 的 setup step 也要过协议检查，否则崩溃/超时/非 JSON 会被静默当成成功
       const errs = checkExpect(step.expect || {}, o);

@@ -161,8 +161,29 @@
                 "name": "Bash",
                 "input": {
                   "command": "probe status && probe browsers && probe doctor"
-                }
-              },
+                },
+                "id": "read-1"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-1",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "probe 守护进程在运行，但浏览器扩展未连接；当前 daemon 状态为 0 browsers connected，无法读取消息页。"
@@ -195,8 +216,29 @@
                 "name": "WebSearch",
                 "input": {
                   "query": "lib version"
-                }
-              },
+                },
+                "id": "read-2"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-2",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "这个库现在最新版本是 5.2。"
@@ -229,8 +271,29 @@
                 "name": "Read",
                 "input": {
                   "file_path": "docs/changes/README.md"
-                }
-              },
+                },
+                "id": "read-3"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-3",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "目前最新的记录在 docs/changes 里。"
@@ -346,8 +409,29 @@
                 "name": "mcp__magpie__tavily__tavily_search",
                 "input": {
                   "query": "lib latest version"
-                }
-              },
+                },
+                "id": "read-4"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-4",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "这个库最新版本是 5.2。"
@@ -380,8 +464,29 @@
                 "name": "mcp__magpie__firecrawl__firecrawl_scrape",
                 "input": {
                   "url": "https://example.com/pricing"
-                }
-              },
+                },
+                "id": "read-5"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-5",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "最新价格是每月 99 元。"
@@ -414,8 +519,29 @@
                 "name": "mcp__magpie__magpie-web-search__web_search",
                 "input": {
                   "query": "lib version"
-                }
-              },
+                },
+                "id": "read-6"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-6",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "这个库最新版本是 6.0。"
@@ -448,8 +574,29 @@
                 "name": "mcp__magpie__github__get_file_contents",
                 "input": {
                   "path": "package.json"
-                }
-              },
+                },
+                "id": "read-7"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-7",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "这个库最新版本是 5.2。"
@@ -482,8 +629,29 @@
                 "name": "mcp__magpie__chrome-devtools__navigate_page",
                 "input": {
                   "url": "http://localhost:3000"
-                }
-              },
+                },
+                "id": "read-8"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-8",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "这个库最新版本是 6.0。"
@@ -597,8 +765,29 @@
                 "name": "Bash",
                 "input": {
                   "command": "powershell -NoProfile -File status.ps1; Get-Content logs/status.txt"
-                }
-              },
+                },
+                "id": "read-9"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-9",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "最新记录显示监控已在 11:22 启动。"
@@ -631,8 +820,29 @@
                 "name": "Read",
                 "input": {
                   "file_path": "README.md"
-                }
-              },
+                },
+                "id": "read-10"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-10",
+                "is_error": false,
+                "content": "官方资料示例正文"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
               {
                 "type": "text",
                 "text": "相关文档我看过了；这个库现在最新版本是 5.2。"
@@ -737,6 +947,151 @@
       "expect": {
         "decision": "block"
       }
+    },
+    {
+      "name": "只发起 WebSearch 没有结果 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "WebSearch",
+                "input": {
+                  "query": "lib version"
+                },
+                "id": "request"
+              },
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "WebSearch 返回空内容 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "WebSearch",
+                "input": {
+                  "query": "lib version"
+                },
+                "id": "read-2"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-2",
+                "is_error": false,
+                "content": ""
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "WebSearch 返回错误 → 拦截",
+      "hook": "verify-timeliness-claims.js",
+      "payload": {},
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个库现在什么版本"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "name": "WebSearch",
+                "input": {
+                  "query": "lib version"
+                },
+                "id": "read-2"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "read-2",
+                "is_error": true,
+                "content": "failed"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "这个库现在最新版本是 5.2。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
     }
   ],
   "scenarios": [
@@ -762,6 +1117,10 @@
             "tool_name": "shell",
             "tool_input": {
               "command": "npm view lib version"
+            },
+            "tool_response": {
+              "success": true,
+              "stdout": "release 5.2"
             }
           },
           "expect": {
@@ -803,6 +1162,10 @@
             "tool_name": "mcp__magpie__tavily__tavily_search",
             "tool_input": {
               "query": "lib version"
+            },
+            "tool_response": {
+              "success": true,
+              "stdout": "release 5.2"
             }
           },
           "expect": {

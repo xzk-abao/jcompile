@@ -60,7 +60,7 @@
           "event": "PreToolUse",
           "script": "pretool-shell-checks.js",
           "timeout": 10,
-          "matcher": "Bash|PowerShell"
+          "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|apply_patch"
         }
       ],
       "exceptions": [
@@ -93,7 +93,7 @@
           "event": "PreToolUse",
           "script": "pretool-shell-checks.js",
           "timeout": 10,
-          "matcher": "Bash|PowerShell"
+          "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|apply_patch"
         }
       ],
       "exceptions": [
@@ -358,7 +358,7 @@
           "event": "PreToolUse",
           "script": "pretool-shell-checks.js",
           "timeout": 10,
-          "matcher": "Bash|PowerShell"
+          "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|apply_patch"
         }
       ],
       "fixtures": "fixtures/INS-0018.json",

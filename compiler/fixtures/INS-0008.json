@@ -9,7 +9,8 @@
     "record-task-usage.js",
     "verify-timeliness-claims.js",
     "verify-institution.js",
-    "doc-health-if-present.js"
+    "doc-health-if-present.js",
+    "prompt-institution.js"
   ],
   "cases": [
     {
@@ -245,7 +246,8 @@
       },
       "expect": {
         "decision": "block"
-      }
+      },
+      "trust": true
     },
     {
       "name": "命令只发起、没有 tool_result 执行结果 → 拦截",
@@ -584,6 +586,17 @@
       "name": "Codex：PostToolUse 总入口记录 npm test（执行成功）→ 完成声明放行",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "s4"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
           "name": "总入口记录 npm test",
           "hook": "posttool-hooks.js",
           "payload": {
@@ -618,6 +631,17 @@
       "name": "Codex：PostToolUse 只记录 npm test 命令、无成功结果 → 完成声明拦截",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "s2"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
           "name": "记录 npm test",
           "hook": "record-activity.js",
           "payload": {
@@ -648,6 +672,17 @@
       "name": "Codex：只跑了 ls → 完成声明仍拦截",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "s3"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
           "name": "记录 ls",
           "hook": "record-activity.js",
           "payload": {
@@ -677,6 +712,20 @@
     {
       "name": "Codex：activity 记录测试执行成功 → 放行",
       "steps": [
+        {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "codex-ok"
+          },
+          "expect": {
+            "context": "absent"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
         {
           "hook": "record-activity.js",
           "payload": {
@@ -714,6 +763,20 @@
       "name": "Codex：activity 记录测试执行失败 → 拦截",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "codex-fail"
+          },
+          "expect": {
+            "context": "absent"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
           "hook": "record-activity.js",
           "payload": {
             "session_id": "codex-fail",
@@ -750,6 +813,20 @@
       "name": "Codex：activity 只有命令文本、无成功结果（未知）→ 拦截",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "codex-unknown"
+          },
+          "expect": {
+            "context": "absent"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
           "hook": "record-activity.js",
           "payload": {
             "session_id": "codex-unknown",
@@ -782,6 +859,20 @@
     {
       "name": "Codex：activity 记录命令超时 → 拦截",
       "steps": [
+        {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "codex-timeout"
+          },
+          "expect": {
+            "context": "absent"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
         {
           "hook": "record-activity.js",
           "payload": {
@@ -818,6 +909,20 @@
       "name": "Codex：activity 只有 git status 成功 → 拦截",
       "steps": [
         {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "codex-status"
+          },
+          "expect": {
+            "context": "absent"
+          },
+          "env": {
+            "TASK_USAGE_STATE": "${TMPDIR}/state"
+          }
+        },
+        {
           "hook": "record-activity.js",
           "payload": {
             "session_id": "codex-status",
@@ -843,6 +948,52 @@
           },
           "env": {
             "TASK_USAGE_STATE": "${TMPDIR}/state"
+          },
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Codex：interrupted:false 但无退出码或成功标志 → 完成声明拦截",
+      "steps": [
+        {
+          "name": "标记本轮起点",
+          "hook": "prompt-institution.js",
+          "payload": {
+            "prompt": "核对执行结果",
+            "session_id": "s-interrupted"
+          },
+          "expect": {
+            "context": "absent"
+          }
+        },
+        {
+          "name": "记录无显式结果的测试调用",
+          "hook": "posttool-hooks.js",
+          "payload": {
+            "session_id": "s-interrupted",
+            "tool_name": "shell",
+            "tool_input": {
+              "command": "npm test"
+            },
+            "tool_response": {
+              "stdout": "ok",
+              "stderr": "",
+              "interrupted": false
+            }
+          },
+          "expect": {
+            "exitCode": 0
+          }
+        },
+        {
+          "name": "Stop 检查",
+          "hook": "verify-completion-claims.js",
+          "payload": {
+            "session_id": "s-interrupted",
+            "last_assistant_message": "已修复，测试通过。"
           },
           "expect": {
             "decision": "block"

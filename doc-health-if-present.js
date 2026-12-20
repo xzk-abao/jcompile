@@ -1,80 +1,89 @@
 #!/usr/bin/env node
 /**
- * Stop hook：当前仓库存在 scripts/doc_health.py 时自动跑文档体检。
+ * Stop hook：当前项目根存在 scripts/doc_health.py 时自动跑文档体检。
  *
- * 通用钩子：任何仓库只要接入这个脚本就生效；没有脚本的仓库静默跳过。
- * 失败用退出码 2 阻止会话结束；stop_hook_active 时放行，避免死循环。
+ * 与 docgov-on-edit.js 共用信任校验、最近项目根、Python 解释器与环境白名单：
+ * 只运行用户信任且可执行闭包未变化的项目；未信任或闭包变化时跳过并提示，
+ * 不阻止会话结束；受信任项目体检失败仍用退出码 2 阻止结束。
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const docgov = require('./docgov-on-edit');
 
-function debug(message) {
-  const file = process.env.DOC_HEALTH_HOOK_LOG;
+function debug(message, env = process.env) {
+  const file = env.DOC_HEALTH_HOOK_LOG || env.DOCGOV_HOOK_LOG;
   if (!file) return;
   try {
-    fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`, 'utf8');
+    const { appendFileSync } = require('node:fs');
+    appendFileSync(file, `${new Date().toISOString()} ${message}\n`, 'utf8');
   } catch {
     // 调试日志失败不影响主流程
   }
 }
 
-function findRepoRoot(start) {
-  let dir = path.resolve(start);
-  while (true) {
-    if (fs.existsSync(path.join(dir, 'scripts', 'doc_health.py'))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
-function evaluate(input) {
+function evaluate(input, opts = {}) {
+  const env = opts.env || process.env;
   try {
     if (!input) input = {};
     if (input.stop_hook_active) return null;
 
-    const start = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-    const root = findRepoRoot(start);
-    if (!root) {
-      debug(`skip: no scripts/doc_health.py under ${start}`);
+    const start = input.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
+    const found = docgov.findProjectRoot(start);
+    if (!found) {
+      debug(`skip: no project root under ${start}`, env);
+      return null;
+    }
+    const root = docgov.canonicalPath(found);
+    const entry = docgov.entryFile(root, 'scripts/doc_health.py');
+    if (!entry) {
+      debug(`skip: nearest root has no scripts/doc_health.py: ${root}`, env);
       return null;
     }
 
-    const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
-    const candidates = process.env.PYTHON
-      ? [process.env.PYTHON]
-      : ['python', 'python3'];
-    let notFound = null;
-
-    for (const python of candidates) {
-      try {
-        execFileSync(python, [path.join(root, 'scripts', 'doc_health.py'), '--hook'], {
-          cwd: root,
-          encoding: 'utf8',
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        debug(`ok: ${root}`);
-        return null;
-      } catch (error) {
-        if (error && error.code === 'ENOENT') {
-          notFound = error;
-          continue;
-        }
-        const output = `${error.stdout || ''}${error.stderr || ''}`.trim();
-        debug(`fail: ${root}\n${output}`);
-        const tail = '文档体检未通过：先修再结束（scripts/doc_health.py --hook）。';
-        const reason = output ? `${output}\n${tail}` : tail;
-        return { reason, stderr: reason };
-      }
+    const trust = docgov.verifyTrust(root, opts);
+    if (!trust.trusted) {
+      const shown = (trust.differences || []).slice(0, 3).join('；');
+      const more = (trust.differences || []).length > 3 ? '；…' : '';
+      debug(`untrusted: ${root}: ${trust.reason} ${trust.differences.join('; ')}`, env);
+      process.stderr.write(
+        `[docgov] 未执行文档体检：未信任或可执行闭包已变化（${trust.reason}`
+        + `${shown ? `：${shown}${more}` : ''}）：${root}\n`
+        + `  请由用户本人确认：python docgov.py agent-hook trust check "${root}"`
+        + ` / trust add "${root}"\n`,
+      );
+      return null;
     }
 
-    debug(`skip: python not found (${notFound && notFound.message})`);
-    return null;
+    const python = docgov.resolvePython(root, env);
+    if (!python) {
+      debug(`skip: no safe python found for ${root}`, env);
+      return null;
+    }
+    const childEnv = docgov.buildChildEnv(root, env);
+    try {
+      execFileSync(python, [entry, '--hook'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: opts.timeoutMs || 55_000,
+        windowsHide: true,
+      });
+      debug(`ok: ${root}`, env);
+      return null;
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        debug(`skip: python not found (${error.message})`, env);
+        return null;
+      }
+      const output = `${(error && error.stdout) || ''}${(error && error.stderr) || ''}`.trim();
+      debug(`fail: ${root}\n${output}`, env);
+      const tail = '文档体检未通过：先修再结束（scripts/doc_health.py --hook）。';
+      const reason = output ? `${output}\n${tail}` : tail;
+      return { reason, stderr: reason };
+    }
   } catch (error) {
-    debug(`error: ${error && error.message}`);
+    debug(`error: ${error && error.message}`, env);
     return null;
   }
 }

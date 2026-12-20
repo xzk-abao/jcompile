@@ -4,7 +4,7 @@
  * `compiler/.state/usage.jsonl`，不写任何仓库文件（知识库/业务仓都不碰）。
  *
  * 事件：{v:1, event_id, ts_start, ts_end, duration_ms, session, cwd, project, project_key, types[]}
- * 状态来自 inject-task-context.js 落的 taskctx-<session>.json（含项目根 project）；写完置 consumed 防重复。
+ * 状态来自 inject-task-context.js 落的 taskctx-<项目+会话摘要>.json（含项目根 project）；写完置 consumed 防重复。
  * 任何异常静默 exit 0，绝不阻塞。
  */
 
@@ -19,13 +19,14 @@ function evaluate(input) {
     if (!input) input = {};
     if (input.isSidechain || input.agent_id || input.agent_type) return null;
     const session = sessionOf(input);
-    const state = readTaskState(session);
+    const stateCwd = String(input.cwd || '');
+    const state = readTaskState(session, stateCwd);
     if (!state || state.consumed || !Array.isArray(state.types) || !state.types.length) return null;
 
     const now = Date.now();
     const age = now - Number(state.ts || 0);
     if (!(age >= 0) || age > MAX_AGE_MS) {
-      saveTaskState(session, { ...state, consumed: true });
+      saveTaskState(session, { ...state, consumed: true }, stateCwd);
       return null;
     }
 
@@ -55,7 +56,7 @@ function evaluate(input) {
       }
     }
     fs.appendFileSync(USAGE_LOG, JSON.stringify(event) + '\n', 'utf8');
-    saveTaskState(session, { ...state, consumed: true });
+    saveTaskState(session, { ...state, consumed: true }, stateCwd);
   } catch {
     // 采集失败不影响任何流程
   }

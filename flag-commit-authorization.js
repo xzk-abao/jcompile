@@ -41,7 +41,7 @@ const ACTION_RES = [
 // 句首明确指令词：允许“帮我检查并提交”这类前缀，不允许以描述/条件开头的句子。
 const DIRECTIVE_HEAD = /^(?:嗯|好|好的|行|可以|好吧|那|那就|现在|马上|直接|请|麻烦|帮我|帮忙|你|记得|顺便|然后|给我|把|将|去|就|只|允许|同意|确认|我同意|我确认|我允许|我可以|我能|我要|please|ok|okay|yes|sure|go ahead and|you can|let's|just)/i;
 // 同一句里先授权一个动作再连接下一个动作（如“提交并推送”）。
-const LINKED_ACTION = /^(?:提交|commit|推送|push)\s*(?:并|和|然后|再|及|、|and)?\s*$/i;
+const LINKED_ACTION = /^(?:提交|commit|推送|push)\s*(?:并且|并|和|然后|再|及|、|and)?\s*$/i;
 
 const QUESTION_RE = /[?？]|(?:吗|么|是否|能不能|要不要|该不该|何时|什么时候|提交没有|push\s*没有|了吗|should\s+i|shall\s+i|can\s+i|could\s+i)/i;
 const NEGATION_TAIL_RE = /(?:不|别|勿|没|未|无需|不用|不要|禁止|暂不|先不|免|don'?t|doesn'?t|do\s+not|never|no|without|not)[^，,。；;]{0,6}$/i;
@@ -70,14 +70,18 @@ function actionAuthorized(clause, match) {
 function authorizedActions(prompt) {
   const cleaned = stripQuoted(prompt);
   const actions = new Set();
-  for (const raw of cleaned.split(/[，,。；;\n]+/)) {
-    const clause = raw.trim();
-    if (!clause) continue;
-    for (const [action, re] of ACTION_RES) {
-      re.lastIndex = 0;
-      let m;
-      while ((m = re.exec(clause))) {
-        if (actionAuthorized(clause, m)) actions.add(action);
+  for (const sentence of cleaned.split(/[。；;\n]+/)) {
+    // 条件可以跨逗号修饰后面的指令，如「若检查无误，请提交」。
+    if (/(?:如果|假如|假设|若|只要|除非|没问题|无误|通过(?:的话|后)|\bif\b|\bunless\b)[^，,]*[，,]/i.test(sentence)) continue;
+    for (const raw of sentence.split(/[，,]+/)) {
+      const clause = raw.trim();
+      if (!clause) continue;
+      for (const [action, re] of ACTION_RES) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(clause))) {
+          if (actionAuthorized(clause, m)) actions.add(action);
+        }
       }
     }
   }
@@ -93,10 +97,16 @@ function evaluate(input) {
     const sessionId = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || '');
     if (!sessionId) return null;
 
-    const actions = authorizedActions(prompt);
-    if (!actions.length) return null;
+    // 明确撤销同项目的旧动作。仅撤销时保留另一动作原有时间戳，不能续期。
+    const revoked = new Set();
+    const cancel = /(?:不要|暂不|先不|别|禁止|取消|停止|不用|不|do not|don't)\s*(?:git\s+)?(提交|commit\b|推送|push\b)/gi;
+    for (const m of stripQuoted(prompt).matchAll(cancel)) {
+      revoked.add(/提交|commit/i.test(m[1]) ? 'commit' : 'push');
+    }
+    const actions = authorizedActions(prompt).filter(a => !revoked.has(a));
+    if (!actions.length && !revoked.size) return null;
 
-    const currentKey = projectKey(input.cwd || process.cwd());
+    const currentKey = projectKey(input.cwd);
     if (!currentKey) return null;
     const now = Date.now();
     let store = {};
@@ -105,7 +115,7 @@ function evaluate(input) {
       if (prev && typeof prev === 'object' && !Array.isArray(prev)) {
         // 兼容旧版单条格式 {session_id, created_at}
         if (prev.session_id && typeof prev.created_at === 'number') {
-          store[prev.session_id] = { created_at: prev.created_at, project_key: prev.project_key, prompt_excerpt: prev.prompt_excerpt };
+          store[prev.session_id] = { created_at: prev.created_at, project_key: prev.project_key };
         } else {
           store = prev;
         }
@@ -119,11 +129,19 @@ function evaluate(input) {
       if (!t || typeof t.created_at !== 'number' || now - t.created_at > TTL_MS) delete store[sid];
     }
     // 按 session 分键，每个会话只保留最近一次授权的项目与动作
-    store[sessionId] = { created_at: now, project_key: currentKey, actions, prompt_excerpt: prompt.slice(0, 120) };
+    if (actions.length) {
+      store[sessionId] = { created_at: now, project_key: currentKey, actions };
+    } else {
+      const old = store[sessionId];
+      if (!old || old.project_key !== currentKey || !Array.isArray(old.actions)) return null;
+      const remaining = old.actions.filter(a => !revoked.has(a));
+      if (!remaining.length) delete store[sessionId];
+      else store[sessionId] = { created_at: old.created_at, project_key: currentKey, actions: remaining };
+    }
     fs.mkdirSync(STATE_DIR, { recursive: true });
     fs.writeFileSync(TOKEN_PATH, JSON.stringify(store, null, 2));
   } catch {
-    // 静默：授权标记失败最多导致后续 commit 被 ask/deny，用户重说一次即可
+    // 提示阶段静默降级。撤销写入失败时旧条目仍可能有效至原 TTL。
   }
   return null;
 }

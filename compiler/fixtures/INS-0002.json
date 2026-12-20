@@ -591,6 +591,44 @@
           }
         }
       ]
+    },
+    {
+      "name": "提交并且推送 → commit 与 push 都放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "提交并且推送",
+            "session_id": "fixture-both-and"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-both-and"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-both-and"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
     }
   ]
 }

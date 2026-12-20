@@ -19,10 +19,8 @@ const { acquireLock } = require('./lib/state-lock');
 const { sessionArgOf, quoteArg } = require('./lib/session');
 const { canonicalProjectPath, projectKey } = require('./lib/task-context');
 const { isSystemEchoPrompt } = require('./lib/system-echo');
+const { HARD_TRIGGER, SOFT_TRIGGER } = require('./lib/institution-trigger');
 
-// 触发词按整词算：「登记/标记一下」「进入制度」「推进制度建设」都是正常表述，不作指令
-const HARD_TRIGGER = /((?<![改促推])进制度|(?<![登标惦])记一下|(?<![登标惦])记一笔|(?<!进)入制度|把它记下来)/;
-const SOFT_TRIGGER = /(这个错|又犯|说错了|又错了)/;
 const PENDING = process.env.JCOMPILE_PENDING
   ? path.resolve(process.env.JCOMPILE_PENDING)
   : path.join(__dirname, 'compiler', 'pending-mistakes.jsonl');
@@ -31,29 +29,14 @@ const DSH_STOP_BLOCKS = path.join(STATE_DIR, 'dsh-stop-blocks.json');
 const REGISTRY = process.env.JCOMPILE_REGISTRY
   ? path.resolve(process.env.JCOMPILE_REGISTRY)
   : path.join(__dirname, 'compiler', 'registry.json');
-// 宿主注入的内容会被当用户消息读进来：技能清单整段是注入的；
-// Orca 并行会话列表用 <<< ... >>> 包住，里面的聊天标题/历史回复常带"入制度/又说错"，不算用户指令
-const SKILL_PAYLOAD = /^\s*Base directory for this skill:/;
-const ORCA_INJECTED = /^\s*\[Orca:[\s\S]*?>>>\s*/;
-
-function authored(text) {
-  const t = String(text || '');
-  const m = t.match(ORCA_INJECTED);
-  return m ? t.slice(m[0].length) : t;
-}
-
 function stateKey(session) {
   return String(session || 'default').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'default';
 }
 
-// prompt-institution.js 在每次提问时落盘；transcript 不可用（如 Codex）时用它定位本轮
-function readPromptState(session) {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(STATE_DIR, `prompt-${stateKey(session)}.json`), 'utf8'));
-    if (j && typeof j.prompt === 'string' && !isSystemEchoPrompt(j.prompt) && j.prompt.length <= 4000
-      && Date.now() - Number(j.ts) < 86400000) return j;
-  } catch { /* 无状态文件 */ }
-  return null;
+const { promptState, readTurn } = require('./lib/turn-evidence');
+function readPromptState(input) {
+  const state = promptState(input);
+  return state && typeof state.prompt === 'string' && !isSystemEchoPrompt(state.prompt) && state.prompt.length <= 4000 ? state : null;
 }
 
 // 只认 jcompile mistake 成功写入后留下的执行回执；命令文本、失败调用、dry-run 都不算完成
@@ -98,28 +81,6 @@ function hasValidMistakeReceipt(session, sinceTs, cwd) {
     }
   } catch { /* 无回执文件 */ }
   return null;
-}
-
-function messageText(c) {
-  if (typeof c === 'string') return c;
-  if (Array.isArray(c)) {
-    return c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
-  }
-  return '';
-}
-
-function readTail(file, limit) {
-  const stat = fs.statSync(file);
-  const start = Math.max(0, stat.size - limit);
-  const size = stat.size - start;
-  const fd = fs.openSync(file, 'r');
-  const buf = Buffer.alloc(size);
-  fs.readSync(fd, buf, 0, size, start);
-  fs.closeSync(fd);
-  let text = buf.toString('utf8');
-  // 只有从文件中间开始读时，才丢弃第一条不完整的行
-  if (start > 0) text = text.slice(text.indexOf('\n') + 1);
-  return text.split('\n').filter(Boolean);
 }
 
 function recordPending(session, prompt, reply) {
@@ -172,68 +133,40 @@ function isRepeatDshBlock(session, sinceTs) {
   }
 }
 
-function evaluate(input) {
+function evaluate(input, shared) {
   try {
     if (!input) input = {};
     if (input.stop_hook_active) return null;
     const session = String(input.session_id || input.turn_id || '');
+    const turn = shared || readTurn(input);
+    const fromTranscript = turn.source === 'transcript';
     let userText = '';
     let reply = '';
     let sinceTs = 0;
-    let fromTranscript = false;
 
-    const transcriptPath = input.transcript_path;
-    const hasTranscript = transcriptPath && fs.existsSync(transcriptPath);
-    if (hasTranscript) {
-      const entries = [];
-      for (const line of readTail(transcriptPath, 4 * 1024 * 1024)) {
-        try {
-          entries.push(JSON.parse(line));
-        } catch { /* 跳过坏行 */ }
-      }
-
-      let lastUserIdx = -1;
-      for (let i = 0; i < entries.length; i++) {
-        const e = entries[i];
-        if (e.type !== 'user') continue;
-        const c = e.message?.content;
-        const isToolResult = Array.isArray(c) && c.some((b) => b && b.type === 'tool_result');
-        if (!isToolResult) lastUserIdx = i;
-      }
-
-      if (lastUserIdx >= 0) {
-        fromTranscript = true;
-        userText = messageText(entries[lastUserIdx].message?.content);
-        const ts = Date.parse(entries[lastUserIdx].timestamp || '');
-        if (Number.isFinite(ts)) sinceTs = ts;
-        for (const e of entries.slice(lastUserIdx + 1)) {
-          if (e.type !== 'assistant') continue;
-          for (const b of e.message?.content ?? []) {
-            if (b && b.type === 'text') reply = b.text;
-          }
-        }
-      }
-    }
-
-    // Codex 的 transcript 格式与 Claude Code 不同：改用提问状态 + 执行回执
-    if (!fromTranscript) {
-      const state = readPromptState(session);
+    if (fromTranscript) {
+      userText = String(turn.userText || '');
+      reply = String(turn.reply || '');
+      if (Number.isFinite(turn.userTs) && turn.userTs > 0) sinceTs = turn.userTs;
+    } else {
+      // Codex/DSH 没有 Claude transcript：走提问状态 + 执行回执
+      const state = readPromptState(input);
       if (!state) return null;
-      userText = state.prompt;
+      userText = state.prompt || '';
       reply = String(input.last_assistant_message || '');
       sinceTs = Number(state.ts) || 0;
     }
 
-    if (isSystemEchoPrompt(userText) || SKILL_PAYLOAD.test(userText)) return null;
-    userText = authored(userText);
+    if (isSystemEchoPrompt(userText)) return null;
 
     const hard = HARD_TRIGGER.test(userText);
     if (!hard && !SOFT_TRIGGER.test(userText)) return null;
-    const promptState = readPromptState(session);
-    if (promptState && Number(promptState.ts) > sinceTs) sinceTs = Number(promptState.ts);
-    if (hasValidMistakeReceipt(session, sinceTs, input.cwd)) return null;
+    const startState = readPromptState(input);
+    if (startState && Number(startState.ts) > sinceTs) sinceTs = Number(startState.ts);
+    // 没有本轮起点时不能拿同会话历史回执充当本轮完成证据。
+    if (sinceTs > 0 && hasValidMistakeReceipt(session, sinceTs, input.cwd)) return null;
 
-    const dshLike = !hasTranscript && !reply.trim()
+    const dshLike = !fromTranscript && !reply.trim()
       && (input.stop_hook_active === false || input.stop_hook_active === undefined);
     if (hard && dshLike && isRepeatDshBlock(session, sinceTs)) return null;
 

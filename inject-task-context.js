@@ -56,7 +56,11 @@ function evaluate(input) {
       if (indexPath) {
         const md = readTaskIndexFile(indexPath, projectRoot);
         matched = matchTypes(prompt, parseMatchRules(md));
-        if (matched.length) context = buildContext(parseRows(md), matched, indexPath);
+        if (matched.length) {
+          // 只向模型展示项目内相对路径，采集状态仍用绝对路径。
+          const source = path.relative(projectRoot, indexPath).split(path.sep).join('/');
+          context = buildContext(parseRows(md), matched, source);
+        }
       }
     } catch {
       matched = [];
@@ -74,7 +78,7 @@ function evaluate(input) {
           index: indexPath || null,
           project: projectRoot || null,
           consumed: true,
-        });
+        }, cwd);
       } catch { /* 忽略 */ }
       if (!retroInstruction) return null;
     } else {
@@ -87,7 +91,7 @@ function evaluate(input) {
           cwd,
           project: projectRoot || null,
           consumed: false,
-        });
+        }, cwd);
       } catch { /* 状态写入失败不影响注入 */ }
     }
 

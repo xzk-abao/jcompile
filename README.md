@@ -67,7 +67,7 @@ node scripts/install.js --project D:/work/my-project
 ## 自检与开发
 
 ```bash
-node compiler/jcompile.js test                       # 全量 fixture 回归（174 个用例）
+node compiler/jcompile.js test                       # 全量 fixture 回归（184 个用例）
 node scripts/check-public-export.js                  # 公开导出检查（脱敏 + registry 完整性 + 运行态文件）
 node test-check-public-export.js                     # 公开导出检查自测
 node scripts/check-skills.js                         # Skills 可移植性检查（frontmatter + 宿主发现目录声明）
@@ -111,23 +111,23 @@ node compiler/jcompile.js stats                      # 拦截统计 / TTL 候选
 
 | 能力 | Claude Code | Codex | Windows 侧 DSH |
 |---|---|---|---|
-| 规则加载 | `~/.claude/CLAUDE.md` 写入受管规则片段，项目 `CLAUDE.md` 用 `@AGENTS.md` 引入 | `~/.codex/AGENTS.md` 写入同一规则片段；项目 `AGENTS.md` 由 Codex 读取（未专项实测） | `~/.dsh/AGENTS.md` 写入规则片段（未实跑验证） |
-| Skills | 已配置 `~/.claude/skills/`，已校验 frontmatter | 已配置 `~/.agents/skills/`（本轮安装器新增；Codex 实际发现与调用未实测） | 未验证发现机制 |
+| 规则加载 | `~/.claude/CLAUDE.md` 写入受管规则片段，项目 `CLAUDE.md` 用 `@AGENTS.md` 引入 | `~/.codex/AGENTS.md` 写入同一规则片段（2026-12-19 `codex exec` 探针确认加载）；项目 `AGENTS.md` 由 Codex 读取（未专项实测） | `~/.dsh/AGENTS.md` 写入规则片段（未实跑验证） |
+| Skills | 已配置 `~/.claude/skills/`，已校验 frontmatter | 已配置 `~/.agents/skills/`（公开版安装器写入）；2026-12-19 在临时项目实测 Codex 发现并调用项目 `.agents/skills/probe-skill`，返回预期 token | 未验证发现机制 |
 | Hooks 接线 | 已配置：PreToolUse / UserPromptSubmit / PostToolUse / Stop / SessionStart / SessionEnd | 已配置并完成宿主信任：PreToolUse / UserPromptSubmit / PostToolUse / Stop / SessionStart；无 SessionEnd | 已配置：PreToolUse / UserPromptSubmit / PostToolUse / Stop（经官方桥）；Stop 用会话日志补回复 |
-| 事件实际触发 | 已实测（本机日常使用） | 2026-12-19 `codex exec` 探针实测 UserPromptSubmit 与 PreToolUse；其余事件已信任、触发未逐一实测 | 未实测整条插件链路（仅配置生成、doctor 静态对账、钩子进程探针） |
+| 事件实际触发 | 已实测（本机日常使用） | 2026-12-19 `codex exec` 探针已实测全部五个已注册事件：SessionStart（会话日志含制度摘要）、UserPromptSubmit（prompt/taskctx 状态）、PreToolUse（提交门 deny 并入 block-events）、PostToolUse（activity 时间线）、Stop（INS-0008 拦截并入 block-events） | 未实测整条插件链路（仅配置生成、doctor 静态对账、钩子进程探针；2026-12-20 WSL 原生 Linux node 跑 `test-dsh-runtime.js` 9/9） |
 | Subagents | 宿主原生能力，规则不提供权限隔离 | 宿主原生能力，权限受宿主控制 | 未验证 |
 
-判断「已生效」以 `jcompile doctor` 的生效层级为准：配置写入 → 接线核对 → 宿主信任（Codex）→ 事件实际触发（Codex 仅 2026-12-19 探针证据，doctor 不执行宿主探针）。
+判断「已生效」以 `jcompile doctor` 的生效层级为准：配置写入 → 接线核对 → 宿主信任（Codex）→ 事件实际触发（Codex 以 2026-12-19 探针证据为准，doctor 不执行宿主探针）。
 
 ## 状态目录与清理
 
-状态统一在 `compiler/.state/`（Windows）或 `<工作区>/.jcompile-state/`（WSL/DSH）。`node state-gc.js` 默认只读预览过期临时文件（activity / prompt / taskctx / 旧平铺 retro / 陈旧锁），`--apply` 只删除这几类并受路径越界保护；`usage`、`block-events`、`fp-*`、`mistake-receipts`、`commit-gate-token` 等授权/评估/审计证据与 `projects/` 下项目台账永不自动清理，过期授权条目只统计。
+状态统一在 `compiler/.state/`（Windows）或 `<工作区>/.jcompile-state/`（WSL/DSH）。活动时间线只记能力标签与结果分类，不保存命令、查询词、URL、路径或返回正文；提问状态与任务状态按项目+会话隔离，普通提问不存原文；Stop 证据读取统一走 `lib/turn-evidence.js`（支持 Claude/Codex transcript 或本机 activity；成功须有明确成功信号，查询还需非空正文，失败/超时/未知结果不算）。`node state-gc.js` 默认只读预览过期临时文件（activity / prompt / taskctx / 旧平铺 retro / 陈旧锁），`--apply` 只删除这几类并受路径越界保护；`usage`、`block-events`、`fp-*`、`mistake-receipts`、`commit-gate-token` 等授权/评估/审计证据与 `projects/` 下项目台账永不自动清理，过期授权条目只统计。
 
 ## 范围与边界（v1）
 
 - 默认包含 A 机制类 + B 通用工作约定 + 公开导出检查 31 条；个人偏好与项目级制度不随包分发，推荐用 `jcompile mistake` 在自己的台账里维护。
 - 规则片段写入用户级规则文件；项目级规则请在项目自己的 `docs/任务类型-制度索引.md` 与 `AGENTS.md` 中维护（`--project` 会生成模板）。
-- 文档治理（docgov）是独立仓库，默认包不包含；`contract.yaml` 仅作文档占位与项目根识别标记。
+- 文档治理（docgov）是独立仓库，默认包不包含；`contract.yaml` 仅作文档占位与项目根识别标记。全局 `docgov-on-edit.js` / `doc-health-if-present.js` 仅在用户级信任清单（`~/.config/docgov/trusted-projects.json`）登记且可执行闭包哈希未变化时运行项目脚本；`check-trust-gate.js` 阻止 Agent 自行执行 docgov 信任写操作（shell 文本与文件工具改写，Claude/Codex 均已接线）。
 - `--dsh` 依赖 DSH 官方桥接插件 `@deepseek-ai/dsh-hooks-claude-code`；未安装该插件的 DSH profile 不会加载钩子（安装器会告警）。
 - **未实跑**：Windows 侧 DSH 当前只验证到配置生成、`doctor` 静态对账与钩子进程探针，未在真实 DSH 进程里实跑整条插件链路。
 - **人工验收未完成**：已通过的是机制验收（临时 home 安装/卸载/幂等 + 全量 fixture + `doctor` 三端 PASS）；干净 Windows 用户或干净机器按本 README 从零走查尚未完成，在完成前不宣称 v1 可直接交给陌生人使用。

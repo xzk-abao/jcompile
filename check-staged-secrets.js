@@ -13,7 +13,7 @@
 const { spawnSync } = require('node:child_process');
 const { logBlock } = require('./lib/block-log');
 
-const { SHELL_TOOL } = require('./lib/shell-tool');
+const { SHELL_TOOL, shellCommand, gitActions } = require('./lib/shell-tool');
 const FORBIDDEN_PATH = [
   /(^|\/)\.env(\.|$)/i,
   /(^|\/)(id_rsa|id_ed25519|credentials\.json|\.npmrc|\.pypirc)$/i,
@@ -50,15 +50,26 @@ function evaluate(input) {
   const session = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || 'default');
   const toolName = String((input && input.tool_name) || '');
   if (toolName && !SHELL_TOOL.test(toolName)) return null;
-  const command = String((input && input.tool_input && input.tool_input.command) || '');
-  if (!/\bgit\s+(add|commit)\b/.test(command)) return null;
+  const actions = gitActions(shellCommand(input));
 
   // 禁止 git add . / -A / --all：暂存清单不可控
-  if (/\bgit\s+add\b[^;&|]*(?:^|\s)(?:\.|-A|--all)(?=\s|$)/.test(command)) {
+  if (actions.some(a => a.action === 'add' && /(?:^|\s)["']?(?:\.|-A|--all)["']?(?=\s|$)/.test(a.args))) {
     return deny('暂存被拦截（INS-0018）：禁止 git add . / -A / --all。请逐个文件 git add，并在暂存前确认清单。', session);
   }
 
-  if (!/\bgit\s+commit\b/.test(command)) return null;
+  if (!actions.some(a => a.action === 'commit')) return null;
+  if (actions.some(a => a.action === 'commit' && a.redirected)) {
+    return deny('暂存检查无法确认切换后的仓库。请在目标仓库的工作目录单独执行提交。', session);
+  }
+  // 这些选项会在检查后改变提交内容。忽略引号中的说明文本。
+  const changesIndex = /(?:^|\s)(?:--(?:all|only|include|interactive|patch|pathspec-from-file)(?:=|\s|$)|--\s+\S|-[qvns]*[aoip])/;
+  if (actions.some(a => a.action === 'commit' && changesIndex.test(a.args.replace(/"[^"]*"|'[^']*'/g, 'VALUE')))) {
+    return deny('暂存检查只覆盖当前索引。请先逐个文件暂存，再单独提交，不要自动暂存或指定提交路径。', session);
+  }
+  const firstAdd = actions.findIndex(a => a.action === 'add');
+  if (firstAdd >= 0 && actions.slice(firstAdd + 1).some(a => a.action === 'commit')) {
+    return deny('暂存检查只能读取当前索引。请分开执行暂存与提交，以便核对实际提交内容。', session);
+  }
 
   const cwd = String((input && input.cwd) || process.cwd());
   const staged = git(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);

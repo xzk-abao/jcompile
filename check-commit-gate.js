@@ -25,11 +25,7 @@ const { STATE_DIR } = require('./lib/state-dir');
 
 const TOKEN_PATH = path.join(STATE_DIR, 'commit-gate-token.json');
 const TTL_MS = 10 * 60 * 1000;
-const { SHELL_TOOL } = require('./lib/shell-tool');
-
-// git [全局选项] commit/push；覆盖 -C 路径、复合命令（cd x && git commit）。
-// 刻意不误伤 git log/diff/status/reset 等；echo "git push" 之类误报无害（拒了重说即可）。
-const GIT_PUBLISH_RE = /\bgit\s+(?:-{1,2}\S+\s+)*(commit|push)\b/;
+const { SHELL_TOOL, shellCommand, gitActions } = require('./lib/shell-tool');
 
 function evaluate(input) {
   let command = '';
@@ -38,7 +34,7 @@ function evaluate(input) {
     // Codex 的 shell 工具名不一定是 Bash；只按“有 command 的 shell 类工具”判断
     const toolName = String((input && input.tool_name) || '');
     if (toolName && !SHELL_TOOL.test(toolName)) return null;
-    command = String((input && input.tool_input && input.tool_input.command) || '');
+    command = shellCommand(input);
     if (!command) return null;
     // 与授权侧同一回退规则：子会话的 hook 输入可能没有 session_id
     sessionId = String((input && input.session_id) || process.env.CLAUDE_CODE_SESSION_ID || '');
@@ -46,14 +42,14 @@ function evaluate(input) {
     return null;
   }
 
-  const m = GIT_PUBLISH_RE.exec(command);
-  if (!m) return null;
+  const publish = gitActions(command).filter(a => a.action !== 'add');
+  if (!publish.length) return null;
 
   // token 文件按 session 分键存多条，互不覆盖；兼容旧的单条格式
   let store = null;
   let currentKey = null;
   try {
-    currentKey = projectKey(input.cwd || process.cwd());
+    currentKey = projectKey(input.cwd);
     store = JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
   } catch {
     // 无法确定项目或读取 token 时按未授权处理
@@ -66,14 +62,17 @@ function evaluate(input) {
       entry = store[sessionId] || null;
     }
   }
-  const action = m[1];
   const fresh = entry
+    && sessionId
     && currentKey
     && entry.project_key === currentKey
     && typeof entry.created_at === 'number'
+    && entry.created_at <= Date.now()
     && Date.now() - entry.created_at <= TTL_MS;
   const actions = entry && Array.isArray(entry.actions) ? entry.actions : [];
-  if (fresh && actions.includes(action)) return null;
+  const blocked = publish.find(a => a.redirected || !fresh || !actions.includes(a.action));
+  if (!blocked) return null;
+  const { action } = blocked;
 
   const expiredAgeMin = entry && currentKey && entry.project_key === currentKey
     && typeof entry.created_at === 'number' && Date.now() - entry.created_at > TTL_MS
@@ -84,12 +83,6 @@ function evaluate(input) {
     : fresh
       ? `本会话 10 分钟内的授权动作只有 ${actions.join('/') || '（无）'}，不含 ${action}`
       : `本会话 10 分钟内没有用户对本项目的${actionLabel}授权`;
-
-  const known = store && typeof store === 'object'
-    ? (store.session_id
-      ? store.session_id
-      : Object.keys(store).join(',') || 'none')
-    : 'none';
 
   logBlock({
     rule: 'INS-0002',
@@ -102,13 +95,11 @@ function evaluate(input) {
   return {
     rule: 'INS-0002',
     hook: 'check-commit-gate.js',
-    reason:
-      '提交门拦截：检测到 `git ' + m[1] + '`，但' + authState
-      + '（已登记会话='
-      + known + '，本次 session_id='
-      + (sessionId || 'none') + '）。'
+    reason: blocked.redirected
+      ? '提交门拦截：命令切换了工作目录或仓库，无法用当前目录核对授权。请在目标仓库工作目录单独执行并核对授权。'
+      : '提交门拦截：检测到 `git ' + action + '`，但' + authState + '。'
       + '出路：① 用户消息里明确说"提交/commit/push"后重试；② 用户自己在提示符输入 `! git '
-      + m[1] + ' …` 执行。规则见全局 CLAUDE.md「提交门」——commit/push 只在用户明说后执行，'
+      + action + ' …` 执行。规则见全局 CLAUDE.md「提交门」——commit/push 只在用户明说后执行，'
       + '条件式授权中"有无问题"的判定权在用户。',
   };
 }

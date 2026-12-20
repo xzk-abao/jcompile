@@ -72,7 +72,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -102,7 +103,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -135,7 +137,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -168,7 +171,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -198,7 +202,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -228,7 +233,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -258,7 +264,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -299,7 +306,8 @@
           "type": "user",
           "message": {
             "content": "你说错了，这里是 2 不是 3"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -328,7 +336,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -379,7 +388,8 @@
           "type": "user",
           "message": {
             "content": "我来登记一下，去探索活动领取token"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -442,7 +452,8 @@
           "type": "user",
           "message": {
             "content": "你这个为什么会进入制度那"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -494,7 +505,8 @@
           "type": "user",
           "message": {
             "content": "Another Claude session sent a message:\n<agent-message from=\"x\">\n[Subagent hand-back]\n### 1. [踩坑/可进制度] 记忆来源须核实\n以上均为候选。"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -534,7 +546,8 @@
           "type": "user",
           "message": {
             "content": "进制度：刚才把 2024 年说成了 2023"
-          }
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
         },
         {
           "type": "assistant",
@@ -550,6 +563,36 @@
       ],
       "expect": {
         "decision": "block"
+      }
+    },
+    {
+      "name": "Stop：「可进制度」是候选分类不是指令 → 放行",
+      "hook": "verify-institution.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "这个流程可进制度吗"
+          },
+          "timestamp": "2026-12-20T01:00:00Z"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "只是候选，不需要入制度。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
       }
     }
   ],
@@ -667,6 +710,172 @@
           },
           "expect": {
             "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "入制度 transcript：isMeta 系统行不覆盖真实触发 → 拦截",
+      "steps": [
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "stop_hook_active": false
+          },
+          "transcript": [
+            {
+              "type": "user",
+              "message": {
+                "content": "记一下这个错误"
+              },
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "user",
+              "message": {
+                "content": "宿主注入的系统提示"
+              },
+              "isMeta": true,
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "assistant",
+              "message": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "已经处理。"
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "入制度 transcript：系统回显行不覆盖真实触发 → 拦截",
+      "steps": [
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "stop_hook_active": false
+          },
+          "transcript": [
+            {
+              "type": "user",
+              "message": {
+                "content": "记一下这个错误"
+              },
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "user",
+              "message": {
+                "content": "Base directory for this skill:\n/skill"
+              },
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "assistant",
+              "message": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "已经处理。"
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "decision": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "入制度 transcript：仅 isMeta 行含触发词 → 放行",
+      "steps": [
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "stop_hook_active": false
+          },
+          "transcript": [
+            {
+              "type": "user",
+              "message": {
+                "content": "今天先聊聊"
+              },
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "user",
+              "message": {
+                "content": "记一下"
+              },
+              "isMeta": true,
+              "timestamp": "2026-12-20T01:00:00Z"
+            },
+            {
+              "type": "assistant",
+              "message": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "好的。"
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "入制度 transcript：无时间戳且无本轮起点不借历史回执 → 拦截",
+      "files": {
+        "compiler/.state/mistake-receipts.jsonl": "{\"ts\": 9999999999999, \"session\": \"no-start\", \"id\": \"INS-0001\", \"scope\": \"global\", \"change\": \"new\", \"dry_run\": false}\n"
+      },
+      "steps": [
+        {
+          "name": "Stop",
+          "hook": "verify-institution.js",
+          "payload": {
+            "stop_hook_active": false,
+            "session_id": "no-start"
+          },
+          "transcript": [
+            {
+              "type": "user",
+              "message": {
+                "content": "记一下这个错误"
+              }
+            },
+            {
+              "type": "assistant",
+              "message": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "已入制度。"
+                  }
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "decision": "block"
           }
         }
       ]

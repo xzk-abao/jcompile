@@ -1,23 +1,19 @@
 #!/usr/bin/env node
-/**
- * PreToolUse 合并入口 —— 一次 stdin 读取跑完 Bash/PowerShell 三个安全检查
- *
- * 合并原因：每次 Bash/PowerShell 调用原本各起一个 node 进程跑提交门、内联
- * PowerShell 门与暂存敏感材料检查，合并后只起 1 个；三个脚本保留独立入口供
- * fixtures 与手动调用。
- *
- * 失败策略 fail-closed：这些是安全拦截检查，检查自身异常时不能当作已受保护放行，
- * 必须阻断并说明是检查故障。提示型钩子（posttool/stop/user-prompt）仍 fail-open。
- */
+// 安全检查模块初始化也可能失败，必须在能返回拒绝决定的边界内捕获。
+function loadCheck(id, file) {
+  try { return {id, mod:require(file)}; }
+  catch { return {id, mod:null}; }
+}
 
 const checks = [
-  { id: 'commit-gate', mod: require('./check-commit-gate') },
-  { id: 'powershell-inline', mod: require('./check-powershell-inline') },
-  { id: 'staged-secrets', mod: require('./check-staged-secrets') },
+  loadCheck('commit-gate', './check-commit-gate'),
+  loadCheck('powershell-inline', './check-powershell-inline'),
+  loadCheck('staged-secrets', './check-staged-secrets'),
+  loadCheck('trust-gate', './check-trust-gate'),
 ];
 
 function failureReason(id, err) {
-  const msg = err && err.message ? err.message : String(err);
+  const msg = err?.code || err?.name || '检查未加载';
   return `安全检查 ${id} 异常，未能确认安全，已按 fail-closed 阻断：${msg}`;
 }
 
@@ -55,10 +51,11 @@ if (require.main === module) {
   process.stdin.on('end', () => {
     let reason = null;
     try {
-      const input = JSON.parse(raw || '{}');
+      const input = JSON.parse(raw);
+      if (!input || typeof input.tool_name !== 'string' || !input.tool_name.trim()) throw new Error('缺少工具名称');
       reason = evaluateAll(input);
     } catch (e) {
-      reason = `pretool-shell-checks 输入解析或执行异常，安全检查未完成，已按 fail-closed 阻断：${e && e.message ? e.message : e}`;
+      reason = `pretool-shell-checks 输入解析或执行异常，安全检查未完成，已按 fail-closed 阻断：${e.name}`;
     }
     if (reason) process.stdout.write(JSON.stringify(denyPayload(reason)));
     process.exit(0);
