@@ -46,9 +46,111 @@ function readJsonl(p) {
   }
 }
 
+// 用户裁定覆盖 Agent 的疑似记录：从疑似台账移除该事件，避免同一事件既疑似又已裁定。
+function removeEventRecords(p, eventId) {
+  const rows = readJsonl(p);
+  if (!rows.some((r) => r && r.eventId === eventId)) return;
+  const kept = rows.filter((r) => !(r && r.eventId === eventId));
+  if (kept.length) fs.writeFileSync(p, kept.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  else { try { fs.unlinkSync(p); } catch { /* 台账不存在或无法删除时保持原状 */ } }
+}
+
+// 未裁定 = 既未标误报/正确，也未被 Agent 标为疑似（与 doctor 的 unjudged 口径一致）。
+function listUnadjudicated(now = Date.now(), days = 30) {
+  const labeled = new Set(readJsonl(LABELS_PATH).map((l) => l && l.eventId));
+  const corrects = new Set(readJsonl(CORRECT_PATH).map((l) => l && l.eventId));
+  const suspected = new Set(readJsonl(SUSPECTED_PATH).map((l) => l && l.eventId));
+  const cutoff = now - days * 86400000;
+  return readJsonl(EVENTS_PATH)
+    .filter((e) => e && e.id && !labeled.has(e.id) && !corrects.has(e.id) && !suspected.has(e.id)
+      && Number.isFinite(Date.parse(e.ts)) && Date.parse(e.ts) >= cutoff && Date.parse(e.ts) <= now)
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+}
+
+function runSample(argv) {
+  const i = argv.indexOf('--sample');
+  const raw = argv[i + 1];
+  const n = /^\d+$/.test(raw || '') && Number(raw) > 0 ? Math.min(Number(raw), 50) : 10;
+  const items = listUnadjudicated(Date.now(), 30);
+  console.log(`未裁定拦截抽样（近 30 天，共 ${items.length} 条；显示最近 ${Math.min(n, items.length)} 条）：`);
+  if (!items.length) {
+    console.log('没有未裁定拦截。');
+    return true;
+  }
+  const script = path.join(__dirname, 'label-false-positive.js').replace(/\\/g, '/');
+  items.slice(0, n).forEach((e, idx) => {
+    console.log(`${idx + 1}. ${e.id} [${e.ts}] ${e.rule || '未标规则'} ${e.hook || ''} ${e.event || ''}`.trim());
+    if (e.excerpt) console.log(`   ${String(e.excerpt).replace(/\s+/g, ' ').slice(0, 120)}`);
+    console.log(`   拦对了：node "${script}" --mark ${e.id} correct`);
+    console.log(`   误报  ：node "${script}" --mark ${e.id} fp`);
+  });
+  console.log('说明：可追加 --note "复盘抽样" 记录裁定依据。');
+  return true;
+}
+
+function runMark(argv) {
+  const i = argv.indexOf('--mark');
+  const eventId = argv[i + 1];
+  const verdict = argv[i + 2];
+  const isFp = ['fp', 'false-positive', '误报'].includes(verdict);
+  const isCorrect = ['correct', '正确', '拦对了'].includes(verdict);
+  const script = path.join(__dirname, 'label-false-positive.js').replace(/\\/g, '/');
+  const usage = `用法：node "${script}" --mark 事件ID correct|fp [--note "说明"]`;
+  if (!eventId || (!isFp && !isCorrect)) {
+    console.error(usage);
+    process.exitCode = 1;
+    return true;
+  }
+  const event = readJsonl(EVENTS_PATH).find((e) => e && e.id === eventId);
+  if (!event) {
+    console.error(`找不到拦截事件 ${eventId}`);
+    process.exitCode = 1;
+    return true;
+  }
+  const labels = new Set(readJsonl(LABELS_PATH).map((l) => l && l.eventId));
+  const corrects = new Set(readJsonl(CORRECT_PATH).map((l) => l && l.eventId));
+  if (isFp && labels.has(eventId)) {
+    console.log(`事件 ${eventId} 已标为用户明确误报，无需重复记录。`);
+    return true;
+  }
+  if (isCorrect && corrects.has(eventId)) {
+    console.log(`事件 ${eventId} 已标为确认正确拦截，无需重复记录。`);
+    return true;
+  }
+  if (isFp && corrects.has(eventId)) {
+    console.error(`事件 ${eventId} 已标为正确拦截，与误报互斥；请先人工核对台账。`);
+    process.exitCode = 1;
+    return true;
+  }
+  if (isCorrect && labels.has(eventId)) {
+    console.error(`事件 ${eventId} 已标为用户误报，与正确拦截互斥；请先人工核对台账。`);
+    process.exitCode = 1;
+    return true;
+  }
+  const noteIdx = argv.indexOf('--note');
+  const note = noteIdx >= 0 ? String(argv[noteIdx + 1] || '') : '';
+  const rec = {
+    ts: new Date().toISOString(),
+    eventId,
+    rule: event.rule || '',
+    hook: event.hook || '',
+    prompt: redact(event.excerpt || '').slice(0, 200),
+    source: 'user-review',
+  };
+  if (note) rec.note = redact(note).slice(0, 200);
+  const target = isFp ? LABELS_PATH : CORRECT_PATH;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.appendFileSync(target, JSON.stringify(rec) + '\n', 'utf8');
+  removeEventRecords(SUSPECTED_PATH, eventId);
+  console.log(`${isFp ? '已记录误报' : '已记录正确拦截'}：${event.rule || '未标规则'}（${event.hook || '未知 hook'}，事件 ${eventId}）。`);
+  return true;
+}
+
 // CLI（模型被 Stop 钩子误拦后调用）：把本会话最近一条（或指定 --event）未标注拦截记为“疑似误报（待用户确认）”。
-// node label-false-positive.js --suspected-last --session <id> [--event <eventId>] [--note "证据"]
+// 也支持复盘批量裁定：--sample [N] 列出未裁定拦截，--mark <eventId> correct|fp 记录用户裁定。
 function runCli(argv) {
+  if (argv.includes('--sample')) return runSample(argv);
+  if (argv.includes('--mark')) return runMark(argv);
   if (!argv.includes('--suspected-last')) return false;
   const val = (k) => { const i = argv.indexOf(k); return i >= 0 ? String(argv[i + 1] || '') : ''; };
   const session = val('--session');
@@ -60,10 +162,11 @@ function runCli(argv) {
     return true;
   }
   const labeled = new Set(readJsonl(LABELS_PATH).map((l) => l && l.eventId));
+  const corrects = new Set(readJsonl(CORRECT_PATH).map((l) => l && l.eventId));
   const suspected = new Set(readJsonl(SUSPECTED_PATH).map((l) => l && l.eventId));
   const now = Date.now();
   const hit = readJsonl(EVENTS_PATH)
-    .filter((e) => e && e.id && !labeled.has(e.id) && !suspected.has(e.id)
+    .filter((e) => e && e.id && !labeled.has(e.id) && !corrects.has(e.id) && !suspected.has(e.id)
       && (eventId ? e.id === eventId : String(e.session) === session)
       && Number.isFinite(Date.parse(e.ts)) && now - Date.parse(e.ts) <= WINDOW_MS)
     .pop();
@@ -116,6 +219,7 @@ function evaluate(input) {
         prompt: redact(prompt).slice(0, 200),
         source: 'user',
       }) + '\n', 'utf8');
+      removeEventRecords(SUSPECTED_PATH, hit.id);
       return `已记录正确拦截：${hit.rule || '未标规则'}（${hit.hook || '未知 hook'}，事件 ${hit.id}）。累计统计见 ${jcompileAdminCommand('doctor')}。`;
     }
 
@@ -127,6 +231,7 @@ function evaluate(input) {
       hook: hit.hook || '',
       prompt: redact(prompt).slice(0, 200),
     }) + '\n', 'utf8');
+    removeEventRecords(SUSPECTED_PATH, hit.id);
 
     return `已记录误报：${hit.rule || '未标规则'}（${hit.hook || '未知 hook'}，事件 ${hit.id}）。累计统计见 ${jcompileAdminCommand('doctor')}。`;
   } catch {

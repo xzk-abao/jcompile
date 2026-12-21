@@ -1,9 +1,11 @@
 ---
-description: "复盘本次会话：只读抽取候选经验（纠正/踩坑/可复用流程/文档更新），候选记入本机台账，列清单等用户确认，不自动改仓库。"
-argument-hint: "[可选：会话 transcript 路径]"
+description: "复盘本次会话：只读抽取候选经验并记入本机台账；默认只在回复末尾给一行摘要，不展开候选清单；/retro --pending 可批量查看和处置待确认候选。"
+argument-hint: "[可选：会话 transcript 路径 | --pending]"
 ---
 
-按下面步骤做会话复盘。**在用户对候选清单给出明确确认前，不改任何仓库文件、不写配置、不建 skill；候选只记入当前项目的本机台账（`compiler/.state/projects/<project>/`，由 `retro-candidates.js` 按 cwd 定位，不跨项目读写）。**
+按下面步骤做会话复盘。**在用户对候选给出明确确认前，不改任何仓库文件、不写配置、不建 skill；候选只记入当前项目的本机台账（`compiler/.state/projects/<project>/`，由 `retro-candidates.js` 按 cwd 定位，不跨项目读写）。**
+
+**模式**：`$ARGUMENTS` 为 `--pending` 或 `pending` 时跳过第 1-4 步，直接执行第 4b 步批量复核待确认候选；其他参数按第 1-6 步做本次复盘。
 
 1. **定位 transcript**：
    - `$ARGUMENTS` 非空时当作路径；否则运行 `node "{{JCOMPILE_REPO}}/retro-digest.js" --which`，取出打印的路径。
@@ -22,7 +24,11 @@ argument-hint: "[可选：会话 transcript 路径]"
    JSON
    ```
    输出每条的 `RC-xxxx` 编号、状态（pending）与复现次数（recurrence，按不同 `--source` 计数；`--source` 推荐传会话 id，传文件路径会自动取 basename 并去 `.jsonl`）。若命令失败（如缺证据/分类不明/缺 source），修正后重试，不要绕过校验直接手改台账。Windows PowerShell 不支持 heredoc 时，把 JSON 写到系统临时文件、用 `record <文件> --source ...` 后删除，或用管道把 JSON 文本送入 `record -`。
-4. **把候选清单展示给用户**，带 `RC-id`、分类、证据、建议落点、复现次数，逐条编号；说明：确认哪几条就落哪几条，未确认的不动。询问用户要采纳哪些（例如“采纳 RC-xxxx”或“都不落”）。
+4. **候选只入账，默认只回一行摘要**：候选完整字段已经保存在台账里。**不要在回复正文粘贴整张候选表**（会挤占并遮挡用户真正需要的回答）；只在主回答末尾单独一行给摘要，例如：`复盘：新增 X 条、复现 Y 条候选已记入本机台账（待确认 M 条）；需要查看或批量处理时回复「/retro --pending」。` 不要要求用户当场逐条挑选。只有用户明确说「看候选/列候选」，或执行 `/retro --pending` 时，才按 `RC-id`、分类、证据、建议落点、复现次数展开清单。
+4b. **按需批量复核待确认候选（`$ARGUMENTS` 为 `--pending`/`pending` 或用户说「看候选/处理待确认候选」时）**：
+   - 按当前 cwd 实时 `list --status pending`，按 RC-id 去重，不把历史行数当 pending 数；
+   - 按「已落地/已过时/可立即修/需用户拍板」分组，给出一句批量建议（推荐采纳哪些、不需要逐条挑选）；用户确认后按第 5 步批量 `decide` 并落盘；
+   - 同时做一次拦截裁定抽样：运行 `node "{{JCOMPILE_REPO}}/label-false-positive.js" --sample 10`，把最近 10 条未裁定拦截按编号列出；每条会打印可直接复制的 `--mark` 裁定命令，用户回复「第 N 条拦对了/误报」时直接运行对应事件打印的命令（如需记录依据，在命令末尾追加 `--note "复盘抽样"`）。用户不需要时跳过，不阻塞主线。
 5. **用户确认后才落盘**（批量处理候选前先按当前 cwd 实时 `list` 并按 RC-id 去重取最新状态，台账行数不等于 pending 数；逐项分析给判断、推荐落点与优先级，确认后再批量 `decide`，落盘后 `stats` 回读）：
    - 先对每个有明确决定的候选执行台账记录：
      ```bash

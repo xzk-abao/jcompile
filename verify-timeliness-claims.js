@@ -51,11 +51,25 @@ function onlyGatewayContext(text, re) {
   return any;
 }
 
-// 代码引用（围栏块/行内 `code`）不是断言本身：讨论或引用钩子正则/fixture 样本时不得自命中
+// 代码引用（闭合围栏块/行内 code）不是断言本身；缩进块可能是列表续行、未闭合围栏可能是正文，
+// 按 fail-closed 原则都不整体剥离，宁可偶发自命中也不放过真实断言。
 function stripCodeRefs(text) {
-  return String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`\n]*`/g, ' ');
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const noFence = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i].match(/^ {0,3}(`{3,}|~{3,})/);
+    if (!open) { noFence.push(lines[i]); continue; }
+    const marker = open[1];
+    let closeIdx = -1;
+    for (let j = i + 1; j < lines.length; j++) {
+      const close = lines[j].match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+      if (close && close[1][0] === marker[0] && close[1].length >= marker.length) { closeIdx = j; break; }
+    }
+    if (closeIdx < 0) { noFence.push(lines[i]); continue; }
+    for (let k = i; k <= closeIdx; k++) noFence.push('');
+    i = closeIdx;
+  }
+  return noFence.join('\n').replace(/(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g, ' ');
 }
 
 function evaluate(input, shared) {

@@ -923,9 +923,15 @@ function readJsonl(p) {
 // 误报/正确拦截标注都只覆盖被标注的事件，未标注不等于正确拦截；
 // 误报率只报用户明确误报占全部拦截的下限，同时给出正确/疑似/未裁定与安全/流程分类统计
 function blockStats(days) {
-  const cutoff = Date.now() - days * 86400000;
+  const now = Date.now();
+  const cutoff = now - days * 86400000;
+  // 与 label-false-positive.js --sample 的未裁定口径一致：必须有 id、时间可解析且落在 [cutoff, now]
   const events = readJsonl(BLOCK_EVENTS_PATH)
-    .filter((e) => e && e.ts && Date.parse(e.ts) >= cutoff);
+    .filter((e) => {
+      if (!e || !e.id) return false;
+      const ts = Date.parse(e.ts);
+      return Number.isFinite(ts) && ts >= cutoff && ts <= now;
+    });
   const labels = new Set(readJsonl(FP_LABELS_PATH).map((l) => l && l.eventId));
   // 模型标注的疑似误报单独统计，等用户确认后进 fp-labels 才计入误报率
   const suspected = new Set(readJsonl(FP_SUSPECTED_PATH).map((l) => l && l.eventId));
@@ -962,12 +968,16 @@ function blockStats(days) {
   for (const c of Object.values(byCategory)) c.unjudged = c.total - c.correct - c.fp - c.suspected;
   const top = [...byRule.values()].sort((a, b) => b.n - a.n).slice(0, 3);
   const total = events.length;
+  const adjudicated = fp + correct;
   return {
     total,
     correct,
     fp,
     suspected: suspectedCount,
     unjudged: total - fp - correct - suspectedCount,
+    adjudicated,
+    adjudicatedShare: total ? adjudicated / total : null,
+    adjudicatedFpRate: adjudicated ? fp / adjudicated : null,
     labeledShare: total ? fp / total : null,
     suspectedShare: total ? suspectedCount / total : null,
     byCategory,
@@ -1291,6 +1301,12 @@ function cmdDoctor(args = []) {
       `（占全部拦截 ${pct(stats.labeledShare)}，是误报率下限，未标注不代表正确拦截）` +
       (stats.suspected ? `；Agent 标注疑似误报 ${stats.suspected} 次（待用户确认，不计入误报率）` : '') +
       `；未裁定 ${stats.unjudged} 次`,
+    );
+    console.log(
+      `  · 裁定覆盖：已裁定 ${stats.adjudicated} / ${stats.total}（${pct(stats.adjudicatedShare)}）` +
+      (stats.adjudicated
+        ? `；已裁定样本误报率 ${pct(stats.adjudicatedFpRate)}（${stats.fp} / ${stats.adjudicated}，仅代表已标样本，未随机抽样不能外推总体）`
+        : '；已裁定样本误报率 —（尚无裁定样本）'),
     );
     console.log(
       `  · 分类：安全拦截（PreToolUse）${sec.total} 次（正确 ${sec.correct} / 误报 ${sec.fp} / 疑似 ${sec.suspected} / 未裁定 ${sec.unjudged}）；` +
@@ -1740,4 +1756,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { parseExceptions, institutionStats, trendStats, recordMatchesPlatform, codexTrustStatus, codexHookHash, codexHandlerTable, schemaCheck, SCHEMA_ENUMS, SCHEMA_NOTE, GROUPS };
+module.exports = { parseExceptions, institutionStats, trendStats, blockStats, recordMatchesPlatform, codexTrustStatus, codexHookHash, codexHandlerTable, schemaCheck, SCHEMA_ENUMS, SCHEMA_NOTE, GROUPS };
