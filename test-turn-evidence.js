@@ -59,9 +59,18 @@ test('正文和成功返回在结论前才生效', () => {
 test('本地核对与网页操作指引分开', () => {
   const local = [call('Read'), result('有依据')];
   assert.equal(replay(freshness, ...local, say('本地清单已勾选，已归档。')),null);
+  assert.equal(replay(freshness, ...local, say('已勾选 3 项任务，已归档。')),null);
   assert.ok(replay(freshness, ...local, say('请勾选网站的授权选项。'))?.reason);
+  assert.ok(replay(freshness, ...local, say('请在设置里勾选自动更新。'))?.reason);
   assert.ok(replay(freshness, call('Read'),result('error',{is_error:true}),say('已归档。'))?.reason);
   assert.ok(replay(freshness,web,result('version 3'),say('该库最新版本是 3。已归档。'))?.reason);
+});
+test('本机网关探针放行本机路由可用性陈述，外部断言照常拦截', () => {
+  const probe = [call('Bash',{command:'magpie provider test modelscope longcat'}), result('✗ chat 429 限流\n✓ chat 200')];
+  assert.equal(replay(freshness, ...probe, say('modelscope 当前限流/部分模型不支持；longcat 现在就能用。')), null);
+  assert.ok(replay(freshness, ...probe, say('这个库现在最新版本是 5.2。'))?.reason);
+  assert.ok(replay(freshness, say('modelscope 当前限流/部分模型不支持。'))?.reason);
+  assert.ok(replay(freshness, call('Bash',{command:'magpie provider test modelscope'}), result('failed',{is_error:true}), say('modelscope 当前限流/部分模型不支持。'))?.reason);
 });
 test('完成声明区分成功、无返回、错误和后台任务启动', () => {
   const c = call('Bash',{command:'npm test'}), text = say('测试通过。');
@@ -70,6 +79,29 @@ test('完成声明区分成功、无返回、错误和后台任务启动', () =>
   assert.ok(replay(completion,call('Bash',{command:'npm test',run_in_background:true}),result('started'),text)?.reason);
   assert.equal(replay(completion,call('pwsh',{script:'python -m unittest discover'}),result('OK'),text),null);
   assert.ok(replay(completion,c,result('ok'),say('测试通过。构建通过。'))?.reason);
+});
+test('后台任务须完成通知带退出码 0 且输出非空才作完成证据', () => {
+  const out = path.join(root, 'bg-ok.out');
+  const empty = path.join(root, 'bg-empty.out');
+  fs.writeFileSync(out, 'pass 1\n');
+  fs.writeFileSync(empty, ' \n');
+  const start = () => call('Bash', {command:'npm test', run_in_background:true}, 'bg');
+  const started = () => result('Command running in background with ID: bg1. Output is being written to: out', {tool_use_id:'bg'});
+  const note = (status, summary, file) => ({
+    type:'attachment',
+    attachment:{type:'queued_command', prompt:[
+      '<task-notification>', '<task-id>bg1</task-id>', '<tool-use-id>bg</tool-use-id>',
+      `<output-file>${file}</output-file>`, `<status>${status}</status>`, `<summary>${summary}</summary>`,
+      '</task-notification>',
+    ].join('\n')},
+  });
+  const done = (file = out) => note('completed', 'Background command "npm test" completed (exit code 0)', file);
+  assert.equal(replay(completion, start(), started(), done(), say('测试通过。')), null);
+  assert.ok(replay(completion, start(), started(), say('测试通过。'))?.reason);
+  assert.ok(replay(completion, start(), started(), done(empty), say('测试通过。'))?.reason);
+  assert.ok(replay(completion, start(), started(), note('failed', 'Background command "npm test" failed with exit code 2', out), say('测试通过。'))?.reason);
+  assert.ok(replay(completion, start(), started(), note('completed', 'Background command "npm test" completed (exit code 1)', out), say('测试通过。'))?.reason);
+  assert.ok(replay(completion, start(), started(), say('测试通过。'), done())?.reason);
 });
 test('跨宿主时间线只用同项目、本轮、确定成功且有内容的查证', () => {
   const cwd = path.join(root,'one'), other=path.join(root,'two');
@@ -265,6 +297,15 @@ test('Codex transcript 识别数组命令与 write_stdin 回收的测试结果',
     codexBot('测试通过。'),
   ]);
   assert.equal(completion.evaluate({cwd:root,session_id:'codex-background',transcript_path:background,last_assistant_message:'测试通过。'}),null);
+  const emptyBackground = codexFile('codex-background-empty.jsonl', [
+    codexUser('请运行测试'),
+    codexCall('exec_command', {cmd:'node --test'}, 'call_1'),
+    codexOut('Chunk ID: abc\nWall time: 0.1 seconds\nProcess running with session ID 5011\nOriginal token count: 0\nOutput:\n','call_1'),
+    codexCall('write_stdin', {session_id:5011, chars:''}, 'call_2'),
+    codexOut('Chunk ID: def\nWall time: 0.2 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n','call_2'),
+    codexBot('测试通过。'),
+  ]);
+  assert.ok(completion.evaluate({cwd:root,session_id:'codex-background-empty',transcript_path:emptyBackground,last_assistant_message:'测试通过。'})?.reason);
 });
 test('Codex transcript 识别 search_pro 与 library_read 查证，正文退出码措辞不误判', () => {
   const search = codexFile('codex-search-pro.jsonl', [

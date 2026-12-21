@@ -190,7 +190,7 @@
       "severity": "high",
       "source": "../rules/ai-workflow.md#INS-0008",
       "trigger": "修改实现或声明修复完成",
-      "action": "回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无“未运行 + 原因”说明时，Stop 拦截；失败、超时、未知结果与仅 git status 不算证据",
+      "action": "回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无“未运行 + 原因”说明时，Stop 拦截；失败、超时、未知结果与仅 git status 不算证据；同会话本轮启动的后台任务须回读到显式退出码 0 且输出非空才算证据",
       "status": "active",
       "compile_candidate": false,
       "exceptions": [

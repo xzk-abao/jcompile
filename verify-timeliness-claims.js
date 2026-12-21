@@ -20,7 +20,7 @@ const RISK_RULES = [
   {
     kind: 'external',
     label: 'UI 操作指令',
-    re: /(?:点击|点开).{0,12}(?:按钮|菜单|选项|设置|配置|页|入口|链接|头像|标签|右上角|左上角)|勾选|下拉选|右上角|左上角|头像\s*→|设置页|控制台.{0,12}(?:找|点|选|进)/,
+    re: /(?:点击|点开).{0,12}(?:按钮|菜单|选项|设置|配置|页|入口|链接|头像|标签|右上角|左上角)|勾选.{0,10}(?:复选框|选项|按钮|框|开关|同意|协议|条款|自动更新|自动同步)|(?:网站|网页|页面|界面|弹窗|设置|控制台|表单).{0,10}勾选|(?:请|点击|去|先|需要|记得).{0,4}勾选|下拉选|右上角|左上角|头像\s*→|设置页|控制台.{0,12}(?:找|点|选|进)/,
   },
   { kind: 'external', label: '易漂移深链', re: /https?:\/\/[^\s)"'】]+(console|settings|dashboard|pricing|download|billing)/i },
   { kind: 'external', label: '现状断言', re: /(最新|当前|目前).{0,12}(版本|价格|支持|默认|收费|免费)/ },
@@ -35,6 +35,21 @@ const RISK_RULES = [
 
 // 免责声明兜底（规则本身允许的出口）
 const DISCLAIMER = /未实时验证|可能过时|训练数据/;
+// 本机网关探针结果（同轮 magpie provider test/quota 等）只豁免明确在说本机路由/供应商状态的现状断言
+const GATEWAY_LINE = /(?:供应商|provider|路由组?|网关|gateway|额度|余额|欠费|配额|限流|探针|闲置|✓|✗|✔|×)/i;
+function onlyGatewayContext(text, re) {
+  const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+  let m, any = false;
+  while ((m = g.exec(text))) {
+    any = true;
+    const start = text.lastIndexOf('\n', m.index - 1) + 1;
+    const nl = text.indexOf('\n', m.index);
+    const line = text.slice(start, nl < 0 ? undefined : nl);
+    if (!GATEWAY_LINE.test(line)) return false;
+    if (!m[0].length) g.lastIndex++;
+  }
+  return any;
+}
 
 // 代码引用（围栏块/行内 `code`）不是断言本身：讨论或引用钩子正则/fixture 样本时不得自命中
 function stripCodeRefs(text) {
@@ -51,10 +66,14 @@ function evaluate(input, shared) {
     const successful = beforeReply.filter(a => a.result === 'success');
     const verified = successful.some(a => a.web);
     const localVerified = successful.some(a => a.local);
+    const probed = successful.some(a => a.probe);
     if (!reply || DISCLAIMER.test(reply)) return null;
     const scanned = stripCodeRefs(reply).replace(/(本地清单|任务清单|待办清单|复选框清单)(?:中)?已勾选/g, '$1已标记');
     if (!scanned.trim()) return null;
-    const hits = RISK_RULES.filter((r) => r.re.test(scanned));
+    const hits = RISK_RULES.filter((r) => {
+      if (r.kind === 'external' && r.label === '现状断言' && probed && onlyGatewayContext(scanned, r.re)) return false;
+      return r.re.test(scanned);
+    });
     if (!hits.length) return null;
     const needExternal = hits.some((r) => r.kind === 'external');
     const needLocal = hits.some((r) => r.kind === 'local');

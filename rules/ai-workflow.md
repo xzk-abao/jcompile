@@ -52,7 +52,7 @@ Bash 工具里跑 PowerShell（`powershell`/`pwsh`）的硬规则：
 
 - 先写会失败的测试再改实现；别信"已修复"，要看测试、命令输出、diff 三样证据。没跑就写"未运行"+原因，不许糊弄"已验证"或编性能数字。
 - 误报例外：方案/验收标准/规则说明中引用或引号内的"测试通过"等字样属于讨论而非完成声明，不拦截；同一回复里另有真实完成声明时照常校验。
-- 配套机制：`verify-completion-claims.js`（Stop：回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无"未运行 + 原因"说明时拦截，失败、超时、未知结果与仅 `git status` 不算证据；`record-activity.js` 记录每条命令的 result，Codex 回退路径只认 `result=success`）。
+- 配套机制：`verify-completion-claims.js`（Stop：回复含完成类声明但本轮无成功的测试/构建/diff 执行结果且无"未运行 + 原因"说明时拦截，失败、超时、未知结果与仅 `git status` 不算证据；同会话本轮启动的后台任务须回读到显式退出码 0 且输出非空才算证据，仅启动/非 0/超时/空输出不算；`record-activity.js` 记录每条命令的 result，Codex 回退路径只认 `result=success`）。
 
 ## INS-0009 命令分级与业务库只读
 

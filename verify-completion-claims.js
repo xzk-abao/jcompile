@@ -29,8 +29,9 @@ function evaluate(input, shared) {
     if (!input || input.stop_hook_active) return null;
     const session = String(input.session_id || input.turn_id || '');
     const { reply, beforeReply } = shared || readTurn(input);
-    // 成功的静默命令可作退出码证据，外部资料查证另需非空正文。
-    const ok = beforeReply.filter(c => c.result === 'success' || c.result === 'empty');
+    // 成功的静默命令可作退出码证据；后台任务须同时有非空输出（INS-0008），外部资料查证另需非空正文。
+    const ok = beforeReply.filter(c => (c.result === 'success' || c.result === 'empty')
+      && !(c.background && c.result === 'empty'));
     if (!reply) return null;
     const claims = claimSentences(reply);
     if (!claims.length) return null;

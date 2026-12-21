@@ -579,6 +579,343 @@
       "expect": {
         "decision": "block"
       }
+    },
+    {
+      "name": "后台测试任务完成通知退出码 0 且输出非空 → 放行",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "files": {
+        "bg.out": "pass 1\n"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "bg-1",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test",
+                  "run_in_background": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "bg-1",
+                "is_error": false,
+                "content": "Command running in background with ID: bg1. Output is being written to: bg.out"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>bg1</task-id>\n<tool-use-id>bg-1</tool-use-id>\n<output-file>bg.out</output-file>\n<status>completed</status>\n<summary>Background command \"npm test\" completed (exit code 0)</summary>\n</task-notification>"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "后台任务只启动、无完成通知 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "bg-1",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test",
+                  "run_in_background": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "bg-1",
+                "is_error": false,
+                "content": "Command running in background with ID: bg1. Output is being written to: bg.out"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>bg1</task-id>\n<tool-use-id>bg-1</tool-use-id>\n<output-file>bg.out</output-file>\n<status>completed</status>\n<summary>Background command \"npm test\" completed (exit code 0)</summary>\n</task-notification>"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "后台任务退出码 0 但输出为空 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "files": {
+        "bg.out": "  \n"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "bg-1",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test",
+                  "run_in_background": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "bg-1",
+                "is_error": false,
+                "content": "Command running in background with ID: bg1. Output is being written to: bg.out"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>bg1</task-id>\n<tool-use-id>bg-1</tool-use-id>\n<output-file>bg.out</output-file>\n<status>completed</status>\n<summary>Background command \"npm test\" completed (exit code 0)</summary>\n</task-notification>"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "后台任务退出码非 0 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "files": {
+        "bg.out": "pass 1\n"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "bg-1",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test",
+                  "run_in_background": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "bg-1",
+                "is_error": false,
+                "content": "Command running in background with ID: bg1. Output is being written to: bg.out"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>bg1</task-id>\n<tool-use-id>bg-1</tool-use-id>\n<output-file>bg.out</output-file>\n<status>failed</status>\n<summary>Background command \"npm test\" failed with exit code 2</summary>\n</task-notification>"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
+    },
+    {
+      "name": "后台任务完成通知在最终回复之后 → 拦截",
+      "hook": "verify-completion-claims.js",
+      "payload": {
+        "stop_hook_active": false
+      },
+      "files": {
+        "bg.out": "pass 1\n"
+      },
+      "transcript": [
+        {
+          "type": "user",
+          "message": {
+            "content": "修一下这个 bug"
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "bg-1",
+                "name": "Bash",
+                "input": {
+                  "command": "npm test",
+                  "run_in_background": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "bg-1",
+                "is_error": false,
+                "content": "Command running in background with ID: bg1. Output is being written to: bg.out"
+              }
+            ]
+          }
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "已修复，测试通过。"
+              }
+            ]
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>bg1</task-id>\n<tool-use-id>bg-1</tool-use-id>\n<output-file>bg.out</output-file>\n<status>completed</status>\n<summary>Background command \"npm test\" completed (exit code 0)</summary>\n</task-notification>"
+          }
+        }
+      ],
+      "expect": {
+        "decision": "block"
+      }
     }
   ],
   "scenarios": [
