@@ -39,7 +39,9 @@ const ACTION_RES = [
 ];
 
 // 句首明确指令词：允许“帮我检查并提交”这类前缀，不允许以描述/条件开头的句子。
-const DIRECTIVE_HEAD = /^(?:嗯|好|好的|行|可以|好吧|那|那就|现在|马上|直接|请|麻烦|帮我|帮忙|你|记得|顺便|然后|给我|把|将|去|就|只|允许|同意|确认|我同意|我确认|我允许|我可以|我能|我要|please|ok|okay|yes|sure|go ahead and|you can|let's|just)/i;
+const DIRECTIVE_HEAD = /^(?:嗯|好|好的|行|可以|好吧|那|那就|现在|马上|直接|请|麻烦|帮我|帮忙|你|记得|顺便|然后|给我|把|将|去|就|只|允许|同意|确认|授权|批准|我同意|我确认|我允许|我授权|我批准|我可以|我能|我要|please|ok|okay|yes|sure|go ahead and|you can|let's|just)/i;
+// 冒号前已出现动作词时，冒号后是补充范围/细节，单独成句判定，不让其中的问句抵消前置指令。
+const ACTION_ANY_RE = /提交|\bcommits?\b|\bpush(?:es|ed)?\b|推送/i;
 // 同一句里先授权一个动作再连接下一个动作（如“提交并推送”）。
 const LINKED_ACTION = /^(?:提交|commit|推送|push)\s*(?:并且|并|和|然后|再|及|、|and)?\s*$/i;
 
@@ -71,16 +73,22 @@ function authorizedActions(prompt) {
   const cleaned = stripQuoted(prompt);
   const actions = new Set();
   for (const sentence of cleaned.split(/[。；;\n]+/)) {
+    // 句尾带问号整句按询问处理，冒号拆出的前半段不能单独授权。
+    if (/[?？]\s*$/.test(sentence)) continue;
     // 条件可以跨逗号修饰后面的指令，如「若检查无误，请提交」。
     if (/(?:如果|假如|假设|若|只要|除非|没问题|无误|通过(?:的话|后)|\bif\b|\bunless\b)[^，,]*[，,]/i.test(sentence)) continue;
     for (const raw of sentence.split(/[，,]+/)) {
-      const clause = raw.trim();
-      if (!clause) continue;
-      for (const [action, re] of ACTION_RES) {
-        re.lastIndex = 0;
-        let m;
-        while ((m = re.exec(clause))) {
-          if (actionAuthorized(clause, m)) actions.add(action);
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.split(/[：:]+/).map(s => s.trim()).filter(Boolean);
+      const clauses = parts.length > 1 && ACTION_ANY_RE.test(parts[0]) ? parts : [trimmed];
+      for (const clause of clauses) {
+        for (const [action, re] of ACTION_RES) {
+          re.lastIndex = 0;
+          let m;
+          while ((m = re.exec(clause))) {
+            if (actionAuthorized(clause, m)) actions.add(action);
+          }
         }
       }
     }

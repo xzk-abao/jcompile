@@ -17,6 +17,14 @@ function check(name, ok) {
 
 try {
   check('条件跨逗号不授权', ['若检查无误，提交', '如果测试通过，请提交并推送', '没问题的话，push'].every(s => !flag.authorizedActions(s).length));
+  const sameSet = (a, b) => a.length === b.length && b.every(x => a.includes(x));
+  check('授权类前缀是指令', sameSet(flag.authorizedActions('授权提交并且推送'), ['commit', 'push'])
+    && sameSet(flag.authorizedActions('我授权提交'), ['commit'])
+    && sameSet(flag.authorizedActions('我批准推送'), ['push']));
+  check('冒号后疑问不抵消前置指令', sameSet(flag.authorizedActions('提交并且推送清理范围：是否批准处理上面 A 项'), ['commit', 'push']));
+  check('冒号后疑问句本身不授权', !flag.authorizedActions('是否批准提交？').length
+    && !flag.authorizedActions('提交并且推送：现在吗？').length
+    && !flag.authorizedActions('部署流程：提交代码触发构建').length);
   flag.evaluate({ ...input, prompt: '只提交，不要 push' });
   check('单动作授权', !denied('git commit -m ok') && denied('git push'));
   check('逐动作核对', denied('git commit -m ok && git push'));

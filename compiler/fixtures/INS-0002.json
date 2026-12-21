@@ -629,6 +629,132 @@
           }
         }
       ]
+    },
+    {
+      "name": "授权前缀「授权提交并且推送」→ commit 与 push 都放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "授权提交并且推送",
+            "session_id": "fixture-auth-prefix"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-auth-prefix"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-auth-prefix"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "冒号后疑问不抵消前置指令 → commit 与 push 都放行",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "提交并且推送清理范围：是否批准处理上面 A 项",
+            "session_id": "fixture-colon-directive"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-colon-directive"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git push origin main"
+            },
+            "session_id": "fixture-colon-directive"
+          },
+          "expect": {
+            "decision": "allow"
+          }
+        }
+      ]
+    },
+    {
+      "name": "询问句「是否批准提交？」→ 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "是否批准提交？",
+            "session_id": "fixture-q-approve"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-q-approve"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
+    },
+    {
+      "name": "描述流程冒号后含提交 → 不写授权",
+      "steps": [
+        {
+          "hook": "flag-commit-authorization.js",
+          "payload": {
+            "prompt": "部署流程：提交代码触发构建",
+            "session_id": "fixture-desc-colon"
+          }
+        },
+        {
+          "hook": "check-commit-gate.js",
+          "payload": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "git commit -m test"
+            },
+            "session_id": "fixture-desc-colon"
+          },
+          "expect": {
+            "decision": "deny"
+          }
+        }
+      ]
     }
   ]
 }
