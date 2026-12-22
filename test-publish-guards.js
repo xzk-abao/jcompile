@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-test-'));
 process.env.TASK_USAGE_STATE = process.env.JCOMPILE_STATE_DIR = tmp;
 const flag = require('./flag-commit-authorization');
@@ -51,6 +52,24 @@ try {
   check('显式切换目录不能借用当前授权', denied('git -C "other repo" commit') && denied('cd other && git push'));
   check('只读不受影响', !denied('git -C other status') && !denied('git log --oneline'));
   check('非 shell 正文不处理', !gate.evaluate({ ...input, tool_name: 'apply_patch', tool_input: { cmd: 'git push' } }));
+
+  const repo = path.join(tmp, 'staged-repo');
+  fs.mkdirSync(repo, { recursive: true });
+  const g = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true });
+  g('init');
+  g('config', 'user.email', 'test@example.com');
+  g('config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n');
+  g('add', 'base.txt');
+  g('commit', '-m', 'init');
+  fs.writeFileSync(path.join(repo, '.env.production'), 'APP_MODE=prod\n');
+  g('add', '-f', '.env.production');
+  const repoInput = { session_id: 'test-one', cwd: repo, tool_name: 'exec_command', tool_input: { command: 'git commit -m ok' } };
+  check('新增未跟踪 .env.production 仍拦截', Boolean(staged.evaluate(repoInput)));
+  g('commit', '-m', 'track env');
+  fs.writeFileSync(path.join(repo, '.env.production'), 'APP_MODE=prod2\n');
+  g('add', '.env.production');
+  check('HEAD 已跟踪的 .env.production 修改放行', !staged.evaluate(repoInput));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

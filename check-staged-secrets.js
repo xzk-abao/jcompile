@@ -21,6 +21,8 @@ const FORBIDDEN_PATH = [
   /(^|\/)(服务器|账号|水文行业|swj)(\/|$)/,
   /(简历|证书|学籍|录音|私聊|证件).*\.(pdf|docx?|jpe?g|png|mp3|m4a|zip)$/i,
 ];
+// 已存在于 HEAD 的仓内环境文件（.gitignore 显式放行且不含密钥的配置）允许提交；新增 .env* 仍拦
+const TRACKED_ENV = /(^|\/)\.env\.(example|sample|template|development|production|localauth)$/i;
 // 拆开拼接，避免本文件自身被当成私钥样例拦下
 const SECRET = [
   new RegExp('-----BEGIN [A-Z ]*PRIVATE' + ' KEY-----'),
@@ -40,10 +42,22 @@ function deny(reason, session) {
 }
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+  // 整批重构提交的 diff 可达数 MB，默认 maxBuffer 1MB 会 ENOBUFS 误拦，放宽上限
+  const r = spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    timeout: 15000,
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+  });
   if (r.error) throw new Error(`git ${args[0]} 执行失败：${r.error.message}`);
   if (r.status !== 0) throw new Error(`git ${args[0]} 退出码 ${r.status}，无法核对暂存内容`);
   return String(r.stdout || '');
+}
+
+function isTracked(cwd, file) {
+  const r = spawnSync('git', ['-C', cwd, 'ls-tree', '--name-only', '-z', 'HEAD', '--', file],
+    { encoding: 'utf8', timeout: 15000, windowsHide: true });
+  return r.status === 0 && String(r.stdout || '').length > 0;
 }
 
 function evaluate(input) {
@@ -77,6 +91,7 @@ function evaluate(input) {
 
   const badFiles = staged.filter((f) => {
     if (/\.env\.(example|sample|template)$/i.test(f)) return false;
+    if (TRACKED_ENV.test(f) && isTracked(cwd, f)) return false;
     return FORBIDDEN_PATH.some((re) => re.test(f));
   });
   if (badFiles.length) {

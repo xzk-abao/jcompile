@@ -6,8 +6,8 @@
  *   node retro-candidates.js list [--status pending] [--category ...] [--json] [--all]
  *   node retro-candidates.js decide <RC-id> accepted|rejected [--note 说明]
  *   node retro-candidates.js auto-triage [--dry-run] [--json]
- *      把低风险 pending 候选自动追加到项目 docs/retro-auto/observations.md（observed，未经用户确认）；
- *      项目未启用该文件时全部跳过；历史已有用户裁定、可复用流程、工作项目不自动处理
+ *      把文档/知识更新类且落点非治理资产的 pending 候选自动追加到项目 docs/retro-auto/observations.md（observed，未经用户确认）；
+ *      项目未启用该文件时全部跳过；踩坑/制度、用户偏好、低置信度、可复用流程、历史有用户裁定、工作项目不自动处理
  *   node retro-candidates.js revert <RC-id> [--note 说明]
  *      用户撤销自动观察（observed → rejected），并在观察页追加撤销提示
  *   node retro-candidates.js stats [--json]
@@ -185,6 +185,8 @@ function main() {
             `候选总数：${s.total}`,
             `状态：pending=${s.by_status.pending} observed=${s.by_status.observed} accepted=${s.by_status.accepted} rejected=${s.by_status.rejected}`,
             `分类：${Object.entries(s.by_category).map(([k, v]) => `${k}=${v}`).join('，') || '—'}`,
+            `高优先待拍板：${s.pending_high.join(', ') || '无'}`,
+            `待补信息待拍板：${s.pending_needs_info.join(', ') || '无'}`,
             `待确认且复现≥2：${s.pending_recurring.join(', ') || '无'}`,
             `已确认可封装 skill：${s.eligible_skills.join(', ') || '无'}`,
           ].join('\n') + '\n',

@@ -54,7 +54,7 @@ const base = (overrides) => ({
   ...overrides,
 });
 
-test('auto-triage 将低风险候选写入观察页并标 observed，不复制证据', () => {
+test('auto-triage 将文档类候选写入观察页并标 observed，不复制证据', () => {
   const ctx = setup('basic', true);
   record(ctx, [
     base({ summary: '低风险文档观察' }),
@@ -78,6 +78,37 @@ test('auto-triage 将低风险候选写入观察页并标 observed，不复制�
   assert.equal(stats.by_status.observed, 1);
   assert.equal(stats.by_status.pending, 1);
   assert.deepEqual(stats.eligible_skills, []);
+});
+
+test('auto-triage 仅接纳文档类且落点非治理资产的候选，制度/偏好/低置信度保持待拍板', () => {
+  const ctx = setup('tighten', true);
+  record(ctx, [
+    base({ category: '踩坑/可进制度', summary: '钩子缺陷待拍板', target: 'hooks-demo/verify-timeliness-claims.js' }),
+    base({ category: '用户纠正/偏好', summary: '用户偏好待拍板' }),
+    base({ summary: '治理文档落点待拍板', target: 'hooks-demo/README.md 或 CLAUDE.md' }),
+    base({ summary: '低置信度文档观察', target: '03-Resources/技术笔记/示例.md', confidence: '低' }),
+    base({ summary: '无落点文档观察', target: '' }),
+    base({ summary: '正常文档观察', target: '03-Resources/技术笔记/可观察.md', confidence: '高' }),
+  ]);
+  const p = run(ctx, ['auto-triage']);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /自动观察 1 条/);
+  assert.match(p.stdout, /保留待拍板 5 条/);
+  const list = JSON.parse(run(ctx, ['list', '--json']).stdout);
+  const bySummary = new Map(list.map((r) => [r.summary, r]));
+  assert.equal(bySummary.get('正常文档观察').status, 'observed');
+  for (const s of ['钩子缺陷待拍板', '用户偏好待拍板', '治理文档落点待拍板', '低置信度文档观察', '无落点文档观察']) {
+    assert.equal(bySummary.get(s).status, 'pending', s);
+  }
+  const stats = JSON.parse(run(ctx, ['stats', '--json']).stdout);
+  assert.deepEqual(stats.pending_high, [bySummary.get('钩子缺陷待拍板').id]);
+  const needsInfo = new Set(stats.pending_needs_info);
+  assert.ok(needsInfo.has(bySummary.get('低置信度文档观察').id));
+  assert.ok(needsInfo.has(bySummary.get('无落点文档观察').id));
+  const text = run(ctx, ['list']).stdout;
+  assert.match(text, new RegExp(`${bySummary.get('钩子缺陷待拍板').id} \\[pending\\] \\[高优先\\]`));
+  assert.match(text, new RegExp(`${bySummary.get('低置信度文档观察').id} \\[pending\\] \\[待补证据\\]`));
+  assert.match(text, new RegExp(`${bySummary.get('无落点文档观察').id} \\[pending\\] \\[待补落点\\]`));
 });
 
 test('未启用观察页的项目 auto-triage 不写任何东西', () => {
