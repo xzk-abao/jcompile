@@ -127,6 +127,7 @@ node compiler/jcompile.js stats                      # 拦截统计 / TTL 候选
 
 - 默认包含 A 机制类 + B 通用工作约定 + 公开导出检查 31 条；个人偏好与项目级制度不随包分发，推荐用 `jcompile mistake` 在自己的台账里维护。
 - 规则片段写入用户级规则文件；项目级规则请在项目自己的 `docs/任务类型-制度索引.md` 与 `AGENTS.md` 中维护（`--project` 会生成模板）。
+- 复盘候选默认保持 `pending` 待用户确认；项目若手动创建 `docs/retro-auto/observations.md` 并写入 `<!-- retro-auto: enabled -->` 启用标记，`auto-triage` 才会把低风险候选以 `observed` 状态追加到该页（未经用户确认、不作规则依据），未启用项目跳过。
 - 文档治理（docgov）是独立仓库，默认包不包含；`contract.yaml` 仅作文档占位与项目根识别标记。全局 `docgov-on-edit.js` / `doc-health-if-present.js` 仅在用户级信任清单（`~/.config/docgov/trusted-projects.json`）登记且可执行闭包哈希未变化时运行项目脚本；`check-trust-gate.js` 阻止 Agent 自行执行 docgov 信任写操作（shell 文本与文件工具改写，Claude/Codex 均已接线）。
 - `--dsh` 依赖 DSH 官方桥接插件 `@deepseek-ai/dsh-hooks-claude-code`；未安装该插件的 DSH profile 不会加载钩子（安装器会告警）。
 - **未实跑**：Windows 侧 DSH 当前只验证到配置生成、`doctor` 静态对账与钩子进程探针，未在真实 DSH 进程里实跑整条插件链路。

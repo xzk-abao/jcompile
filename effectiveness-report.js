@@ -149,7 +149,7 @@ function summarizeBlocks(events) {
 }
 
 function summarizeCandidates(records) {
-  const byStatus = { pending: 0, accepted: 0, rejected: 0 };
+  const byStatus = { pending: 0, observed: 0, accepted: 0, rejected: 0 };
   const byCategory = {};
   let recurrenceTotal = 0;
   for (const r of records) {
@@ -331,7 +331,7 @@ function render(report) {
   lines.push(`任务事件：${report.usage.total_events}（总耗时 ${fmtDuration(report.usage.total_duration_ms)}，平均 ${fmtDuration(report.usage.avg_duration_ms)}）`);
   lines.push(`钩子拦截：${report.blocks.total}（按制度见下）`);
   lines.push(
-    `候选台账：共 ${report.candidates.total}（pending=${report.candidates.by_status.pending} accepted=${report.candidates.by_status.accepted} rejected=${report.candidates.by_status.rejected}）；可封装 skill：${report.candidates.eligible_skills.join(', ') || '无'}`,
+    `候选台账：共 ${report.candidates.total}（pending=${report.candidates.by_status.pending} observed=${report.candidates.by_status.observed || 0} accepted=${report.candidates.by_status.accepted} rejected=${report.candidates.by_status.rejected}）；可封装 skill：${report.candidates.eligible_skills.join(', ') || '无'}`,
   );
   lines.push(
     `待转制度 mistake（未处理，不随窗口过滤）：${report.pending_mistakes}（共 ${report.pending_mistakes_total ?? report.pending_mistakes} 条，已处理 ${report.pending_mistakes_handled ?? 0} 条）`,

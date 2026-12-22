@@ -138,6 +138,7 @@ Bash 工具里跑 PowerShell（`powershell`/`pwsh`）的硬规则：
 ## INS-0037 采集与文档分离：钩子只写本机状态日志
 
 - 设计或修改会落盘的自动化钩子/后台机制时：只追加本机状态日志（如 `compiler/.state/usage.jsonl`），不改写仓库文档；文档改动只走用户确认的显式流程。
+- 例外：已启用观察页的个人项目内（项目根存在 `docs/retro-auto/observations.md` 且含启用标记 `retro-auto: enabled`；当前仅白名单个人项目建页，工作项目不建页即整体排除），复盘低风险候选可由 `retro-candidates.js auto-triage` 追加到专用观察页（仅追加、页首标明未经用户确认、不作为规则/结论依据；不写规则/制度/索引/skill/memory/权威页）；规则层与权威页改动仍须用户明确确认。
 
 ## INS-0038 文本匹配类钩子必须过滤系统回显与子 Agent 回传
 
